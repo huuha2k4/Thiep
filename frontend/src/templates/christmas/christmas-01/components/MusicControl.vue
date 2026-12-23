@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Volume2, VolumeX } from '@lucide/vue';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import christmasWaltzUrl from '../assets/christmas-waltz.wav';
 
 const props = withDefaults(
   defineProps<{
@@ -15,13 +16,28 @@ const props = withDefaults(
 const audioRef = ref<HTMLAudioElement | null>(null);
 const isPlaying = ref(false);
 const hasError = ref(false);
+const useFallback = ref(false);
 let userPaused = false;
+let playInFlight: Promise<boolean> | null = null;
+
+const effectiveSrc = computed(() =>
+  useFallback.value ? christmasWaltzUrl : props.musicUrl,
+);
 
 function removeUnlockListeners() {
   window.removeEventListener('pointerdown', handleFirstInteraction, true);
   window.removeEventListener('keydown', handleFirstInteraction, true);
   window.removeEventListener('touchstart', handleFirstInteraction, true);
+  window.removeEventListener('touchend', handleFirstInteraction, true);
   window.removeEventListener('click', handleFirstInteraction, true);
+}
+
+function bindUnlockListeners() {
+  window.addEventListener('pointerdown', handleFirstInteraction, true);
+  window.addEventListener('keydown', handleFirstInteraction, true);
+  window.addEventListener('touchstart', handleFirstInteraction, true);
+  window.addEventListener('touchend', handleFirstInteraction, true);
+  window.addEventListener('click', handleFirstInteraction, true);
 }
 
 async function handleFirstInteraction(event: Event) {
@@ -36,20 +52,30 @@ async function handleFirstInteraction(event: Event) {
 }
 
 async function play(): Promise<boolean> {
-  if (!props.musicUrl || hasError.value) return false;
+  if (!effectiveSrc.value || hasError.value) return false;
+  if (isPlaying.value) return true;
+  if (playInFlight) return playInFlight;
+
   const audio = audioRef.value;
   if (!audio) return false;
-  try {
-    audio.volume = 0.52;
-    await audio.play();
-    userPaused = false;
-    isPlaying.value = true;
-    removeUnlockListeners();
-    return true;
-  } catch {
-    isPlaying.value = false;
-    return false;
-  }
+
+  playInFlight = (async () => {
+    try {
+      audio.volume = 0.52;
+      await audio.play();
+      userPaused = false;
+      isPlaying.value = true;
+      removeUnlockListeners();
+      return true;
+    } catch {
+      isPlaying.value = false;
+      return false;
+    } finally {
+      playInFlight = null;
+    }
+  })();
+
+  return playInFlight;
 }
 
 function pause() {
@@ -65,11 +91,20 @@ async function toggle() {
   if (isPlaying.value) {
     pause();
   } else {
+    userPaused = false;
     await play();
   }
 }
 
 function handleError() {
+  if (!useFallback.value && props.musicUrl && props.musicUrl !== christmasWaltzUrl) {
+    useFallback.value = true;
+    hasError.value = false;
+    if (!userPaused) {
+      void play();
+    }
+    return;
+  }
   hasError.value = true;
   isPlaying.value = false;
 }
@@ -77,23 +112,23 @@ function handleError() {
 watch(
   () => props.musicUrl,
   () => {
+    useFallback.value = false;
     hasError.value = false;
     isPlaying.value = false;
     userPaused = false;
     if (props.musicUrl) {
-      void play();
+      void play().then((started) => {
+        if (!started && !userPaused) bindUnlockListeners();
+      });
     }
   },
 );
 
 onMounted(async () => {
-  if (!props.musicUrl) return;
+  if (!effectiveSrc.value) return;
   const started = await play();
-  if (!started) {
-    window.addEventListener('pointerdown', handleFirstInteraction, true);
-    window.addEventListener('keydown', handleFirstInteraction, true);
-    window.addEventListener('touchstart', handleFirstInteraction, true);
-    window.addEventListener('click', handleFirstInteraction, true);
+  if (!started && !userPaused) {
+    bindUnlockListeners();
   }
 });
 
@@ -115,10 +150,10 @@ defineExpose({
 </script>
 
 <template>
-  <div v-if="musicUrl && !hasError" class="music-control">
+  <div v-if="effectiveSrc && !hasError" class="music-control">
     <audio
       ref="audioRef"
-      :src="musicUrl"
+      :src="effectiveSrc"
       loop
       preload="auto"
       @error="handleError"

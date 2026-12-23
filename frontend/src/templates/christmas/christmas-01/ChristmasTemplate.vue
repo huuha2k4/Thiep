@@ -78,19 +78,6 @@ const showCreateCardButton = computed(() => !route.path.startsWith('/cards/'));
 const hasAlbum = computed(() => props.content.memories.length > 0);
 
 let fallbackTimer: number | null = null;
-let interactionBound = false;
-
-function tryStartMusicOnInteraction() {
-  void musicRef.value?.play();
-  unbindInteractionMusic();
-}
-
-function unbindInteractionMusic() {
-  if (!interactionBound) return;
-  interactionBound = false;
-  window.removeEventListener('pointerdown', tryStartMusicOnInteraction);
-  window.removeEventListener('keydown', tryStartMusicOnInteraction);
-}
 
 async function beginAutoExperience() {
   if (hasAutoStarted.value) return;
@@ -100,16 +87,7 @@ async function beginAutoExperience() {
     fallbackTimer = null;
   }
   startLightingSequence();
-  const started = await musicRef.value?.play();
-  if (!started && !interactionBound) {
-    interactionBound = true;
-    window.addEventListener('pointerdown', tryStartMusicOnInteraction, {
-      passive: true,
-    });
-    window.addEventListener('keydown', tryStartMusicOnInteraction, {
-      passive: true,
-    });
-  }
+  await musicRef.value?.play();
 }
 
 function handleTreeLoaded() {
@@ -170,7 +148,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (fallbackTimer !== null) clearTimeout(fallbackTimer);
-  unbindInteractionMusic();
   motionQuery?.removeEventListener('change', updateReducedMotion);
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   dispose();
