@@ -59,18 +59,26 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
   }
 
   function startClockLoop() {
-    if (clockRaf !== null) return;
-    lastTick = 0;
+    if (clockRaf !== null || paused || scene.value === 'gallery' || scene.value === 'memory-space' || options.reducedMotion?.()) return;
+    lastTick = performance.now();
+    const interval = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches ? 30 : 0;
     const tick = (now: number) => {
-      if (lastTick === 0) lastTick = now;
-      const dt = Math.min((now - lastTick) / 1000, 0.05);
-      lastTick = now;
-      if (!paused) {
-        metrics.value.elapsedSeconds += dt;
+      const delta = now - lastTick;
+      if (delta >= interval) {
+        lastTick = now;
+        const seconds = delta / 1000;
+        metrics.value.elapsedSeconds += Math.min(seconds, 0.06);
+        // Advance tween time with visible elapsed time even when WebKit supplies sparse frames.
+        advance(introTl, seconds);
+        advance(bookTl, seconds);
       }
       clockRaf = requestAnimationFrame(tick);
     };
     clockRaf = requestAnimationFrame(tick);
+  }
+
+  function advance(timeline: gsap.core.Timeline | null, seconds: number) {
+    if (timeline && timeline.time() < timeline.duration()) timeline.time(Math.min(timeline.time() + seconds, timeline.duration()));
   }
 
   function stopClockLoop() {
@@ -113,7 +121,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     const m = metrics.value;
     const cam = metrics.value.camera;
 
-    introTl = gsap.timeline();
+    introTl = gsap.timeline({ paused: true });
 
     // 1. tree-lighting: base glow gathers, then spiral ascends & camera tracks upward
     introTl.call(() => {
@@ -245,7 +253,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     // Closed book sits at bottom: 17% of tree => ~0.25 * frac below viewport center
     const targetY = -Math.round(25 * frac * targetScale * 10) / 10;
 
-    bookTl = gsap.timeline();
+    bookTl = gsap.timeline({ paused: true });
 
     // 6. book-zoom: camera flies into the closed book at the foot of the tree
     bookTl.call(() => {
@@ -305,7 +313,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
       return;
     }
 
-    bookTl = gsap.timeline();
+    bookTl = gsap.timeline({ paused: true });
     scene.value = 'book-zoom';
 
     bookTl.to(
@@ -370,7 +378,8 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
       return;
     }
     scene.value = next;
-    startClockLoop();
+    if (next === 'gallery' || next === 'memory-space') stopClockLoop();
+    else startClockLoop();
   }
 
   function replay() {
@@ -380,12 +389,9 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
   function setPaused(value: boolean) {
     paused = value;
     if (value) {
-      introTl?.pause();
-      bookTl?.pause();
+      stopClockLoop();
     } else {
-      lastTick = 0;
-      introTl?.play();
-      bookTl?.play();
+      if (introTl || bookTl || scene.value !== 'tree-base') startClockLoop();
     }
   }
 

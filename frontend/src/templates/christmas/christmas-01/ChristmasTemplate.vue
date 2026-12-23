@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { PenLine, RotateCcw, Volume2, VolumeX } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import ChristmasCornerDecorations from './components/ChristmasCornerDecorations.vue';
 import ChristmasTree from './components/ChristmasTree.vue';
-import FloatingMemories from './components/FloatingMemories.vue';
 import GreetingBook from './components/GreetingBook.vue';
-import MemoryGallery from './components/MemoryGallery.vue';
 import MerryChristmasTitle from './components/MerryChristmasTitle.vue';
 import MusicControl from './components/MusicControl.vue';
 import SnowCanvas from './components/SnowCanvas.vue';
@@ -18,6 +16,8 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+const FloatingMemories = defineAsyncComponent(() => import('./components/FloatingMemories.vue'));
+const MemoryGallery = defineAsyncComponent(() => import('./components/MemoryGallery.vue'));
 const reducedMotion = ref(false);
 const isTabHidden = ref(false);
 const hasAutoStarted = ref(false);
@@ -45,13 +45,12 @@ const {
   reducedMotion: () => reducedMotion.value,
 });
 
+const isReceded = computed(() => scene.value === 'gallery' || scene.value === 'memory-space');
 const cameraWorldStyle = computed(() => {
   const { xPercent, yPercent, scale } = metrics.value.camera;
-  const isReceded =
-    scene.value === 'gallery' || scene.value === 'memory-space';
   return {
     transform: `translate3d(${xPercent.toFixed(2)}%, ${yPercent.toFixed(2)}%, 0) scale(${scale.toFixed(4)})`,
-    opacity: isReceded ? 0.14 : 1,
+    opacity: isReceded.value ? 0.14 : 1,
   };
 });
 
@@ -141,6 +140,7 @@ onMounted(() => {
     motionQuery.addEventListener('change', updateReducedMotion);
   }
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  handleVisibilityChange();
   fallbackTimer = window.setTimeout(() => {
     void beginAutoExperience();
   }, 450);
@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="christmas-experience" aria-label="Thiệp Giáng sinh">
+  <main class="christmas-experience" :class="{ 'is-tab-hidden': isTabHidden }" aria-label="Thiệp Giáng sinh">
     <!-- Fixed Background Layer -->
     <div class="bg-base" aria-hidden="true" />
     <div class="bg-grain" aria-hidden="true" />
@@ -163,13 +163,14 @@ onBeforeUnmount(() => {
 
     <!-- Fixed Background Snow -->
     <SnowCanvas
+      v-if="!isReceded"
       mode="back"
       :paused="isTabHidden"
       :reduced-motion="reducedMotion"
     />
 
     <!-- Unified Camera World: Tree, Star, Spiral Light, Gifts & Closed Book -->
-    <div class="camera-viewport">
+    <div class="camera-viewport" :class="{ 'is-receded': isReceded }">
       <div class="camera-world" :style="cameraWorldStyle">
         <ChristmasTree
           ref="treeRef"
@@ -225,6 +226,7 @@ onBeforeUnmount(() => {
 
     <!-- Fixed Foreground Snow & Gold Dust -->
     <SnowCanvas
+      v-if="!isReceded"
       mode="front"
       :paused="isTabHidden"
       :reduced-motion="reducedMotion"
@@ -320,6 +322,7 @@ onBeforeUnmount(() => {
         v-if="scene === 'gallery'"
         :memories="props.content.memories"
         :recipient-name="props.content.recipientName"
+        :paused="isTabHidden"
         :reduced-motion="reducedMotion"
         @back="goToScene('letter-reading')"
         @next="goToScene('memory-space')"
@@ -350,6 +353,19 @@ onBeforeUnmount(() => {
   background-color: #350b1b;
   color: #fff4e0;
   font-family: "Be Vietnam Pro", sans-serif;
+}
+
+.is-tab-hidden :deep(*),
+.is-receded :deep(*) {
+  animation-play-state: paused;
+}
+
+@media (max-width: 767px) {
+  .tree-bottom-actions :deep(button),
+  .tree-bottom-actions :deep(a) {
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
 }
 
 .bg-base {

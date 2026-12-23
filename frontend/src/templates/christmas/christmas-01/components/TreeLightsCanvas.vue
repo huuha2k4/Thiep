@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { canvasPixelRatio } from '../composables/canvas-budget';
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +25,11 @@ interface LedBulb {
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const halos = new Map<string, HTMLCanvasElement>();
+let ctx: CanvasRenderingContext2D | null = null;
+let width = 0;
+let height = 0;
+let observer: ResizeObserver | undefined;
 
 // Deterministic pseudo-random generator for stable organic LED placement
 function seeded(seed: number): number {
@@ -73,25 +79,40 @@ const BULBS: LedBulb[] = (() => {
   return list;
 })();
 
-function renderLights() {
+function resize() {
   const canvas = canvasRef.value;
   if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  const dpr = canvasPixelRatio();
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx = canvas.getContext('2d');
+  ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderLights();
+}
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.floor(rect.width * dpr);
-  const h = Math.floor(rect.height * dpr);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+function getHalo(bulb: LedBulb) {
+  let sprite = halos.get(bulb.color);
+  if (!sprite) {
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = 48;
+    const drawing = sprite.getContext('2d')!;
+    const grad = drawing.createRadialGradient(24, 24, 0, 24, 24, 24);
+    grad.addColorStop(0, '#FFFFFF');
+    grad.addColorStop(0.28, bulb.color);
+    grad.addColorStop(0.62, bulb.haloColor);
+    grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
+    drawing.fillStyle = grad;
+    drawing.fillRect(0, 0, 48, 48);
+    halos.set(bulb.color, sprite);
   }
+  return sprite;
+}
 
-  const ctx = canvas.getContext('2d');
+function renderLights() {
   if (!ctx) return;
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.clearRect(0, 0, width, height);
 
   if (props.revealProgress <= 0.01) return;
 
@@ -107,45 +128,40 @@ function renderLights() {
       : 0.5 + 0.5 * Math.sin(props.elapsedSeconds * b.freq + b.phase);
     const alpha = fadeIn * (b.minAlpha + Math.pow(wave, 2.0) * (1 - b.minAlpha));
 
-    const cx = b.xPct * rect.width;
-    const cy = b.yPct * rect.height;
+    const cx = b.xPct * width;
+    const cy = b.yPct * height;
     const haloR = b.radius * (3.2 + wave * 1.4);
 
-    ctx.save();
     ctx.globalAlpha = alpha;
-    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloR);
-    grad.addColorStop(0, '#FFFFFF');
-    grad.addColorStop(0.28, b.color);
-    grad.addColorStop(0.62, b.haloColor);
-    grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.drawImage(getHalo(b), cx - haloR, cy - haloR, haloR * 2, haloR * 2);
 
     // Crisp bright LED diode core
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(cx, cy, b.radius * 0.65, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 watch(
-  () => [props.revealProgress, props.elapsedSeconds],
+  () => [props.revealProgress, props.reducedMotion ? 0 : props.elapsedSeconds],
   () => {
     renderLights();
   },
 );
 
 onMounted(() => {
-  renderLights();
-  window.addEventListener('resize', renderLights, { passive: true });
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+  resize();
+  observer = new ResizeObserver(resize);
+  observer.observe(canvas);
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', renderLights);
+  observer?.disconnect();
+  halos.clear();
 });
 </script>
 

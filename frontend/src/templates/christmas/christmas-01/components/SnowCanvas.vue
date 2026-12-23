@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { canvasPixelRatio } from '../composables/canvas-budget';
 import {
   createAmbientDust,
   createSnowflakes,
@@ -43,6 +44,25 @@ let burstDust: GoldDustParticle[] = [];
 let rafId: number | null = null;
 let lastTime = 0;
 let emitterAccum = 0;
+const glowSprites = new Map<string, HTMLCanvasElement>();
+
+function drawGlow(x: number, y: number, radius: number, color?: string) {
+  const key = color ?? 'snow';
+  let sprite = glowSprites.get(key);
+  if (!sprite) {
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = 40;
+    const drawing = sprite.getContext('2d')!;
+    const gradient = drawing.createRadialGradient(20, 20, 0, 20, 20, 20);
+    gradient.addColorStop(0, color ? '#FFFFFF' : 'rgba(255, 250, 242, 0.95)');
+    gradient.addColorStop(color ? 0.35 : 0.45, color ?? 'rgba(255, 244, 224, 0.45)');
+    gradient.addColorStop(1, 'transparent');
+    drawing.fillStyle = gradient;
+    drawing.fillRect(0, 0, 40, 40);
+    glowSprites.set(key, sprite);
+  }
+  ctx?.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2);
+}
 
 function initParticles() {
   const density = detectDensityScale();
@@ -65,7 +85,7 @@ function initParticles() {
 function handleResize() {
   const canvas = canvasRef.value;
   if (!canvas) return;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = canvasPixelRatio();
   width = window.innerWidth;
   height = window.innerHeight;
   canvas.width = Math.floor(width * dpr);
@@ -108,22 +128,7 @@ function drawFrame(now: number) {
     ctx.save();
     ctx.globalAlpha = f.alpha;
     if (f.blur > 0) {
-      ctx.fillStyle = 'rgba(255, 248, 240, 0.9)';
-      const grad = ctx.createRadialGradient(
-        f.x,
-        f.y,
-        0,
-        f.x,
-        f.y,
-        f.radius * 2.2,
-      );
-      grad.addColorStop(0, 'rgba(255, 250, 242, 0.95)');
-      grad.addColorStop(0.45, 'rgba(255, 244, 224, 0.45)');
-      grad.addColorStop(1, 'rgba(255, 244, 224, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.radius * 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlow(f.x, f.y, f.radius * 2.2);
     } else {
       ctx.fillStyle = '#FFF9F0';
       ctx.beginPath();
@@ -207,21 +212,7 @@ function drawFrame(now: number) {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      const glow = ctx.createRadialGradient(
-        p.x,
-        p.y,
-        0,
-        p.x,
-        p.y,
-        p.radius * 2.5,
-      );
-      glow.addColorStop(0, '#FFFFFF');
-      glow.addColorStop(0.35, p.warmColor);
-      glow.addColorStop(1, 'rgba(234, 203, 134, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * 2.5, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlow(p.x, p.y, p.radius * 2.5, p.warmColor);
       ctx.restore();
     }
   }
@@ -235,6 +226,7 @@ function drawFrame(now: number) {
 
 function startLoop() {
   if (rafId !== null) return;
+  if (props.paused) return;
   lastTime = 0;
   rafId = requestAnimationFrame(drawFrame);
 }
@@ -275,6 +267,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopLoop();
+  glowSprites.clear();
   window.removeEventListener('resize', handleResize);
 });
 </script>

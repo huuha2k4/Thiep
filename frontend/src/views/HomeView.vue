@@ -2,8 +2,8 @@
 import { ArrowRight, Image, PenLine, Send } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
-import tplChristmasClassicUrl from '../assets/dashboard/tpl-christmas-classic.jpg';
-import tplChristmasNeonUrl from '../assets/dashboard/tpl-christmas-neon.jpg';
+import { classicArtwork, neonArtwork, type TemplateArtwork } from '../assets/dashboard/artwork';
+import landingHeroMobileUrl from '../assets/landing-hero-mobile.webp';
 import landingHeroUrl from '../assets/landing-hero.webp';
 import AuthModal from '../components/AuthModal.vue';
 import BrandMark from '../components/BrandMark.vue';
@@ -15,7 +15,7 @@ interface LandingTemplate {
   id: string;
   title: string;
   category: 'Giáng sinh';
-  thumbnail: string;
+  thumbnail: TemplateArtwork;
   demoTo: string;
   createTo: string;
 }
@@ -65,7 +65,7 @@ const templates: LandingTemplate[] = [
     id: 'christmas-01',
     title: 'Giáng sinh lấp lánh',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasClassicUrl,
+    thumbnail: classicArtwork,
     demoTo: '/demo/christmas-01',
     createTo: '/cards/new/christmas-01',
   },
@@ -73,7 +73,7 @@ const templates: LandingTemplate[] = [
     id: 'christmas-neon',
     title: 'Cây thông Neon',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasNeonUrl,
+    thumbnail: neonArtwork,
     demoTo: '/demo/christmas-neon',
     createTo: '/cards/new/christmas-neon',
   },
@@ -81,7 +81,7 @@ const templates: LandingTemplate[] = [
     id: 'christmas-neon-2',
     title: 'Giáng sinh huyền ảo',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasNeonUrl,
+    thumbnail: neonArtwork,
     demoTo: '/demo/christmas-neon-2',
     createTo: '/cards/new/christmas-neon-2',
   },
@@ -166,6 +166,9 @@ function scrollToTop() {
       <section class="hero-section" aria-label="Giới thiệu Thiệp">
         <img
           :src="landingHeroUrl"
+          :srcset="`${landingHeroMobileUrl} 1200w, ${landingHeroUrl} 1920w`"
+          sizes="100vw"
+          fetchpriority="high"
           alt="Phong thư hồng và thiệp viết tay Thương gửi bạn"
           class="hero-bg"
         />
@@ -255,7 +258,7 @@ function scrollToTop() {
             class="tpl-card"
           >
             <div class="tpl-thumb-wrap">
-              <img :src="item.thumbnail" :alt="item.title" loading="lazy" />
+              <img :src="item.thumbnail.src" :srcset="item.thumbnail.srcset" sizes="(max-width: 640px) 92vw, 380px" :alt="item.title" width="480" height="270" loading="lazy" decoding="async" />
             </div>
             <div class="tpl-body">
               <h3>{{ item.title }}</h3>
@@ -582,6 +585,7 @@ function scrollToTop() {
   margin: 0;
   font-family: 'Playfair Display Variable', 'Playfair Display', Georgia, serif;
   font-size: clamp(1.65rem, 2.5vw, 2.05rem);
+  line-height: 1.5;
   font-weight: 700;
   color: #5e1424;
 }

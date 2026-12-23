@@ -186,6 +186,8 @@ let resCool = 0;
 let frameNo = 0;
 let t0 = 0;
 let last = 0;
+let hiddenAt: number | null = null;
+const isTabHidden = ref(false);
 let starBurst = false;
 let riseAcc = 0;
 let giftHover = 0;
@@ -220,6 +222,8 @@ const isMobile =
   typeof window !== 'undefined' &&
   (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && window.innerWidth < 900));
+const isConstrained = (navigator.hardwareConcurrency || 4) <= 4 ||
+  ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
 
 function makeSprite(color: string, size: number) {
   const s = document.createElement('canvas');
@@ -285,7 +289,7 @@ function leafColor(f: number, i: number) {
 
 function build() {
   if (!tree) return;
-  const K = clamp(tree.h / 560, 0.55, 1.3) * (isMobile ? 0.75 : 1);
+  const K = clamp(tree.h / 560, 0.55, 1.3) * (isMobile ? (isConstrained ? 0.6 : 0.72) : 1);
   leaves = [];
   leavesSorted = false;
 
@@ -459,7 +463,7 @@ function setDpr(v: number) {
 function layout() {
   const cv = canvasRef.value;
   if (!cv || !ctx) return;
-  dprMax = isMobile ? 2 : Math.min(2.5, Math.max(2, window.devicePixelRatio || 1));
+  dprMax = Math.min(window.devicePixelRatio || 1, isMobile ? (isConstrained ? 1.25 : 1.5) : 2.5);
   dprCur = Math.min(dprCur || dprMax, dprMax);
   DPR = dprCur;
   W = Math.round(window.visualViewport?.width ?? window.innerWidth);
@@ -1059,7 +1063,7 @@ function drawReflection(t: number) {
   const cv = canvasRef.value;
   if (!ctx || !cv || !tree || !refCv || !refCtx) return;
   const { srcTop, refH: hgt } = tree;
-  if (frameNo % 2 === 0) {
+  if (frameNo <= 1 || frameNo % (isMobile ? 3 : 2) === 0) {
     refCtx.drawImage(
       cv,
       0,
@@ -1123,6 +1127,7 @@ function drawReflection(t: number) {
 }
 
 function frame(now: number) {
+  if (document.hidden) return;
   if (!W || !H || !ctx) {
     rafId = requestAnimationFrame(frame);
     return;
@@ -1172,6 +1177,22 @@ function frame(now: number) {
   drawReflection(t);
   snowRenderer.draw(ctx, t, dt, reduced.value);
 
+  rafId = requestAnimationFrame(frame);
+}
+
+function handleVisibilityChange() {
+  isTabHidden.value = document.hidden;
+  const now = performance.now();
+  if (document.hidden) {
+    hiddenAt ??= now;
+    cancelAnimationFrame(rafId);
+    return;
+  }
+  if (hiddenAt !== null) {
+    t0 += now - hiddenAt;
+    hiddenAt = null;
+    last = now;
+  }
   rafId = requestAnimationFrame(frame);
 }
 
@@ -1272,7 +1293,9 @@ watch(
   (url, _, onCleanup) => {
     musicOn.value = false;
     if (!url) return;
-    const audio = new Audio(url);
+    const audio = new Audio();
+    audio.preload = 'none';
+    audio.src = url;
     audio.loop = true;
     audio.volume = 0.6;
     bgm = audio;
@@ -1303,7 +1326,8 @@ onMounted(() => {
 
   t0 = last = performance.now();
   layout();
-  rafId = requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  handleVisibilityChange();
 });
 
 onBeforeUnmount(() => {
@@ -1311,11 +1335,14 @@ onBeforeUnmount(() => {
   clearTimeout(cardTimer);
   clearTimeout(wishTimer);
   window.removeEventListener('resize', layout);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  bgCv = refCv = null;
+  bgCtx = refCtx = ctx = null;
 });
 </script>
 
 <template>
-  <div class="neon-stage" :class="{ reduced, 'is-ice': isIce }">
+  <div class="neon-stage" :class="{ reduced, 'is-ice': isIce, 'is-tab-hidden': isTabHidden }">
     <canvas
       ref="canvasRef"
       class="neon-canvas"
@@ -1638,6 +1665,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.is-tab-hidden :deep(*) {
+  animation-play-state: paused;
+}
 .neon-stage {
   --bg: #03050f;
   --ink: #f4ecff;
@@ -1782,6 +1812,12 @@ onBeforeUnmount(() => {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+@media (max-width: 767px) {
+  .neon-wish {
+    backdrop-filter: blur(3px);
+  }
 }
 
 .neon-wish.on {

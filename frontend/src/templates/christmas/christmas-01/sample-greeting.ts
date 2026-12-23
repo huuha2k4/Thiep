@@ -1,0 +1,2 @@
+export const sampleGreetingTitle = 'Giáng Sinh An Lành';
+export const sampleGreetingMessage = 'Một năm nữa lại khép lại giữa những ánh đèn vàng ấm áp và tiếng chuông ngân vang đêm đông.\n\nCảm ơn em vì đã luôn ở bên, cùng anh đi qua những ngày bình yên nhất cũng như những khoảnh khắc rực rỡ nhất. Mong rằng mùa Giáng sinh năm nay sẽ mang đến cho em thật nhiều niềm vui dịu dàng, sức khỏe và những điều ước sớm thành hiện thực.\n\nChúc em một đêm Giáng sinh thật ấm áp, trọn vẹn yêu thương.';

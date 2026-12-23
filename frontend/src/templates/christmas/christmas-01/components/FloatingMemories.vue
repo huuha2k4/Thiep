@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, RotateCcw } from '@lucide/vue';
 import * as THREE from 'three';
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { canvasPixelRatio } from '../composables/canvas-budget';
 import type { ChristmasPhotoItem } from '../types';
 
 const props = withDefaults(
@@ -40,21 +41,14 @@ interface RainOrnamentItem {
   baseX: number;
 }
 
-const TEXT_COLORS = [
-  { fill: '#FFF5E4', glow: 'rgba(255, 240, 210, 0.72)' }, // Cream white
-  { fill: '#F7B2C4', glow: 'rgba(247, 150, 178, 0.72)' }, // Soft rose pink
-  { fill: '#FFE08A', glow: 'rgba(255, 206, 96, 0.78)' },  // Warm champagne gold
-];
+const TEXT_COLORS = ['#FFF5E4', '#F7B2C4', '#FFE08A'];
 
 const Y_BOUND = 15.5;
 const X_BOUND = 21;
 const Z_MIN = -24;
 const Z_MAX = 8;
 
-function createTextTexture(
-  text: string,
-  color: { fill: string; glow: string },
-): { texture: THREE.CanvasTexture; aspect: number } {
+function createTextTexture(text: string): { texture: THREE.CanvasTexture; aspect: number } {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   const fontSize = 36;
@@ -72,9 +66,9 @@ function createTextTexture(
   ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = color.glow;
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.74)';
   ctx.shadowBlur = 14;
-  ctx.fillStyle = color.fill;
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillText(text, w / 2, h / 2);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -84,11 +78,13 @@ function createTextTexture(
   return { texture, aspect: w / h };
 }
 
-function createPolaroidTexture(url: string): THREE.CanvasTexture {
+function createPolaroidTexture(url: string, isMobile: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 584;
+  canvas.width = isMobile ? 256 : 512;
+  canvas.height = isMobile ? 292 : 584;
   const ctx = canvas.getContext('2d')!;
+  const textureScale = canvas.width / 512;
+  ctx.scale(textureScale, textureScale);
 
   // Draw crisp cream Polaroid card frame immediately
   ctx.fillStyle = '#FFF4E0';
@@ -103,7 +99,10 @@ function createPolaroidTexture(url: string): THREE.CanvasTexture {
 
   const img = new Image();
   img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  pendingImages.add(img);
   img.onload = () => {
+    releaseImage(img);
     const targetW = 456;
     const targetH = 436;
     const scale = Math.max(targetW / img.width, targetH / img.height);
@@ -121,6 +120,7 @@ function createPolaroidTexture(url: string): THREE.CanvasTexture {
 
     texture.needsUpdate = true;
   };
+  img.onerror = () => releaseImage(img);
   img.src = url;
   return texture;
 }
@@ -202,6 +202,13 @@ let rafId: number | null = null;
 
 const disposableTextures: THREE.Texture[] = [];
 const disposableMaterials: THREE.Material[] = [];
+const pendingImages = new Set<HTMLImageElement>();
+
+function releaseImage(image: HTMLImageElement) {
+  pendingImages.delete(image);
+  image.onload = null;
+  image.onerror = null;
+}
 
 function initThree() {
   const container = containerRef.value;
@@ -212,14 +219,16 @@ function initThree() {
   const aspect = width / height;
   const isMobile = width < 768;
   const cores = navigator.hardwareConcurrency || 4;
-  const perfScale = cores <= 4 ? 0.82 : 1;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const constrained = cores <= 4 || (memory !== undefined && memory <= 4);
+  const perfScale = constrained ? 0.78 : 1;
 
   // Desktop: 100-150 lines (~125); Mobile: 60-90 lines (~76)
   const textCount = isMobile
-    ? Math.max(62, Math.round(78 * perfScale))
+    ? Math.round(72 * perfScale)
     : Math.max(105, Math.round(132 * perfScale));
   const ornamentCount = isMobile
-    ? Math.round(90 * perfScale)
+    ? Math.round(74 * perfScale)
     : Math.round(160 * perfScale);
 
   sceneObj = new THREE.Scene();
@@ -230,15 +239,15 @@ function initThree() {
   camera.position.set(0, 0, 16);
 
   renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !isMobile,
     alpha: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(canvasPixelRatio());
   renderer.setSize(width, height);
   container.appendChild(renderer.domElement);
 
-  // Build reusable texture cache (N messages x 3 colors)
+  // Reuse one glyph texture per phrase across the three material colors.
   const phrases =
     props.floatingMessages.length > 0
       ? props.floatingMessages
@@ -250,11 +259,12 @@ function initThree() {
   }> = [];
 
   for (const phrase of phrases) {
+    const { texture, aspect } = createTextTexture(phrase);
+    disposableTextures.push(texture);
     for (const color of TEXT_COLORS) {
-      const { texture, aspect } = createTextTexture(phrase, color);
-      disposableTextures.push(texture);
       const mat = new THREE.SpriteMaterial({
         map: texture,
+        color,
         transparent: true,
         opacity: 0.92,
         depthWrite: false,
@@ -295,7 +305,7 @@ function initThree() {
   const photoItems = props.memories.slice(0, 10);
   if (photoItems.length > 0) {
     const photoMats: THREE.SpriteMaterial[] = photoItems.map((m) => {
-      const tex = createPolaroidTexture(m.url);
+      const tex = createPolaroidTexture(isMobile ? m.mobileUrl ?? m.url : m.url, isMobile);
       disposableTextures.push(tex);
       const mat = new THREE.SpriteMaterial({
         map: tex,
@@ -439,8 +449,9 @@ function initThree() {
     camera.fov = nextAspect < 0.75 ? 66 : nextAspect < 1.1 ? 60 : 56;
     camera.aspect = nextAspect;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(canvasPixelRatio());
     renderer.setSize(w, h);
+    requestFrame();
   }
 
   window.addEventListener('resize', onResize, { passive: true });
@@ -450,6 +461,8 @@ function initThree() {
   const radius = 16;
 
   function animate(now: number) {
+    rafId = null;
+    if (document.hidden) return;
     if (!renderer || !sceneObj || !camera) return;
     if (lastTime === 0) lastTime = now;
     const dt = Math.min((now - lastTime) / 1000, 0.05);
@@ -498,12 +511,25 @@ function initThree() {
     camera.lookAt(0, 0, 0);
 
     renderer.render(sceneObj, camera);
-    if (!props.reducedMotion) {
-      rafId = requestAnimationFrame(animate);
-    }
+    if (!props.reducedMotion) requestFrame();
   }
 
-  rafId = requestAnimationFrame(animate);
+  function requestFrame() {
+    if (!document.hidden && rafId === null) rafId = requestAnimationFrame(animate);
+  }
+
+  function updateVisibility() {
+    lastTime = 0;
+    if (document.hidden && rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else {
+      requestFrame();
+    }
+  }
+  document.addEventListener('visibilitychange', updateVisibility);
+  const stopWatching = watch(() => props.reducedMotion, requestFrame);
+  requestFrame();
 
   return () => {
     dom.removeEventListener('pointerdown', onPointerDown);
@@ -511,6 +537,8 @@ function initThree() {
     dom.removeEventListener('pointerup', onPointerUp);
     dom.removeEventListener('pointercancel', onPointerUp);
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', updateVisibility);
+    stopWatching();
   };
 }
 
@@ -526,11 +554,18 @@ onBeforeUnmount(() => {
     rafId = null;
   }
   cleanupListeners?.();
+  for (const image of pendingImages) {
+    releaseImage(image);
+    image.removeAttribute('src');
+  }
   for (const mat of disposableMaterials) mat.dispose();
   for (const tex of disposableTextures) tex.dispose();
   disposableMaterials.length = 0;
   disposableTextures.length = 0;
   renderer?.dispose();
+  renderer?.forceContextLoss();
+  renderer?.domElement.remove();
+  sceneObj?.clear();
   renderer = null;
   sceneObj = null;
   camera = null;

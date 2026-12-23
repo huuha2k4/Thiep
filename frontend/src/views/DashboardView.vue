@@ -14,11 +14,9 @@ import {
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
-import heroChristmasUrl from '../assets/dashboard/hero-christmas.jpg';
-import tplChristmasClassicUrl from '../assets/dashboard/tpl-christmas-classic.jpg';
-import tplChristmasNeonUrl from '../assets/dashboard/tpl-christmas-neon.jpg';
-import tplTetUrl from '../assets/dashboard/tpl-tet.jpg';
-import tplWeddingUrl from '../assets/dashboard/tpl-wedding.jpg';
+import heroChristmasMobileUrl from '../assets/dashboard/hero-christmas-1000.webp';
+import heroChristmasUrl from '../assets/dashboard/hero-christmas-1600.webp';
+import { classicArtwork, neonArtwork, tetArtwork, weddingArtwork, type TemplateArtwork } from '../assets/dashboard/artwork';
 import BrandMark from '../components/BrandMark.vue';
 import { deleteCard, listCards, type CardSummary } from '../services/cards';
 import { useAuthStore } from '../stores/auth';
@@ -31,7 +29,7 @@ interface TemplateItem {
   id: string;
   title: string;
   category: Exclude<CategoryFilter, 'Tất cả'>;
-  thumbnail: string;
+  thumbnail: TemplateArtwork;
   to?: string;
 }
 
@@ -54,34 +52,34 @@ const templates: TemplateItem[] = [
     id: 'christmas-01',
     title: 'Giáng sinh lấp lánh',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasClassicUrl,
+    thumbnail: classicArtwork,
     to: '/cards/new/christmas-01',
   },
   {
     id: 'christmas-neon',
     title: 'Cây thông Neon',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasNeonUrl,
+    thumbnail: neonArtwork,
     to: '/cards/new/christmas-neon',
   },
   {
     id: 'christmas-neon-2',
     title: 'Cây thông Noel 2',
     category: 'Giáng sinh',
-    thumbnail: tplChristmasNeonUrl,
+    thumbnail: neonArtwork,
     to: '/cards/new/christmas-neon-2',
   },
   {
     id: 'tet-an-khang',
     title: 'Tết an khang',
     category: 'Tết Nguyên Đán',
-    thumbnail: tplTetUrl,
+    thumbnail: tetArtwork,
   },
   {
     id: 'wedding-elegant',
     title: 'Thiệp cưới thanh lịch',
     category: 'Cưới hỏi',
-    thumbnail: tplWeddingUrl,
+    thumbnail: weddingArtwork,
   },
 ];
 
@@ -136,17 +134,10 @@ function goToProfile(tab?: 'password') {
   });
 }
 
-onMounted(async () => {
+onMounted(() => {
   document.addEventListener('click', handleDocumentClick);
   window.addEventListener('keydown', handleKeydown);
-  try {
-    await auth.loadProfile();
-    if (auth.authenticated) {
-      await fetchMyCards();
-    }
-  } catch (cause) {
-    if (auth.authenticated) error.value = authError(cause);
-  }
+  void fetchMyCards();
 });
 
 onBeforeUnmount(() => {
@@ -321,7 +312,7 @@ async function logout() {
       <p v-if="statusToast" class="dash-toast" role="status">{{ statusToast }}</p>
 
       <section v-if="showHero" class="dash-hero" aria-label="Nổi bật mùa Giáng sinh">
-        <img :src="heroChristmasUrl" alt="" class="dash-hero-bg" aria-hidden="true" />
+        <img :src="heroChristmasUrl" :srcset="`${heroChristmasMobileUrl} 1000w, ${heroChristmasUrl} 1600w`" sizes="(max-width: 720px) 94vw, 1150px" fetchpriority="high" alt="" class="dash-hero-bg" aria-hidden="true" />
         <div class="dash-hero-scrim" aria-hidden="true" />
 
         <div class="dash-hero-copy">
@@ -378,11 +369,16 @@ async function logout() {
           >
             <div class="dash-template-thumb">
               <img
-                :src="item.thumbnail"
+                :src="item.thumbnail.src"
+                :srcset="item.thumbnail.srcset"
+                sizes="(max-width: 600px) 45vw, 320px"
                 :alt="item.title"
                 class="dash-template-img"
                 :class="{ 'is-ice-thumb': item.id === 'christmas-neon-2' }"
                 loading="lazy"
+                decoding="async"
+                width="480"
+                height="270"
               />
             </div>
             <div class="dash-template-body">
@@ -414,7 +410,7 @@ async function logout() {
 
         <div v-else-if="myCards.length" class="dash-my-grid">
           <article v-for="card in myCards" :key="card.id" class="dash-my-card">
-            <img :src="tplChristmasClassicUrl" :alt="card.title" class="dash-my-thumb" />
+            <img :src="classicArtwork.src" :alt="card.title" class="dash-my-thumb" loading="lazy" decoding="async" />
 
             <div class="dash-my-meta">
               <h3>{{ card.title }}</h3>

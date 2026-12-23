@@ -123,7 +123,8 @@ onBeforeUnmount(() => {
                   <img
                     :src="photo.url"
                     :alt="photo.caption || 'Khoảnh khắc Giáng sinh'"
-                    loading="eager"
+                    loading="lazy"
+                    decoding="async"
                   />
                 </div>
                 <figcaption v-if="photo.caption" class="polaroid-caption">

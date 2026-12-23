@@ -4,7 +4,7 @@ import { onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { getPublicCard } from '../services/cards';
 import ChristmasTemplate from '../templates/christmas/christmas-01/ChristmasTemplate.vue';
-import { christmasDemoData } from '../templates/christmas/christmas-01/demo-data';
+import christmasWaltzUrl from '../templates/christmas/christmas-01/assets/christmas-waltz.mp3';
 import type { ChristmasCardContent } from '../templates/christmas/christmas-01/types';
 import { authError } from '../utils/auth-form';
 
@@ -27,7 +27,7 @@ async function loadPublicCard(slug: string) {
       coverPhotos: data.content.coverPhotos.map(({ url, caption }) => ({ url, caption })),
       memories: data.content.memories.map(({ url, caption }) => ({ url, caption })),
       floatingMessages: data.content.floatingMessages,
-      musicUrl: data.content.musicUrl || christmasDemoData.musicUrl,
+      musicUrl: data.content.musicUrl || christmasWaltzUrl,
     };
   } catch (cause) {
     error.value = authError(cause);

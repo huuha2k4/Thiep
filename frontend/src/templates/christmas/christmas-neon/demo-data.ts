@@ -1,4 +1,4 @@
-import christmasWaltzUrl from '../christmas-01/assets/christmas-waltz.wav';
+import christmasWaltzUrl from '../christmas-01/assets/christmas-waltz.mp3';
 import type { ChristmasNeonContent } from './types';
 
 export const christmasNeonDemoData: ChristmasNeonContent = {

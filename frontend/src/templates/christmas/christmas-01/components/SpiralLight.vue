@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { canvasPixelRatio } from '../composables/canvas-budget';
 
 const props = withDefaults(
   defineProps<{
@@ -30,6 +31,11 @@ const START_Y = 0.81;
 const END_Y = 0.112;
 const BASE_RX = 0.37;
 const TOP_RX = 0;
+const totalSteps = 280;
+let width = 0;
+let height = 0;
+let points: HelixPoint[] = [];
+let observer: ResizeObserver | undefined;
 
 export interface HelixPoint {
   x: number;
@@ -60,25 +66,25 @@ function sampleHelix(t: number, width: number, height: number): HelixPoint {
   };
 }
 
-function renderSpiral() {
+function resize() {
   const canvas = canvasRef.value;
   if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  const dpr = canvasPixelRatio();
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  canvas.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0);
+  points = Array.from({ length: totalSteps + 1 }, (_, step) => sampleHelix(step / totalSteps, width, height));
+  renderSpiral();
+}
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const targetW = Math.floor(rect.width * dpr);
-  const targetH = Math.floor(rect.height * dpr);
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-
+function renderSpiral() {
+  const canvas = canvasRef.value;
+  if (!canvas || !width || !height) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.clearRect(0, 0, width, height);
 
   const p = Math.max(0, Math.min(1, props.progress));
   if (p <= 0.002) {
@@ -88,15 +94,14 @@ function renderSpiral() {
     return;
   }
 
-  const totalSteps = 280;
   const maxStep = Math.floor(p * totalSteps);
   const tailWindow = 0.24;
 
   // Draw ribbon segments matching this layer (front: z >= 0, back: z < 0)
-  let prev = sampleHelix(0, rect.width, rect.height);
+  let prev = points[0];
   for (let i = 1; i <= maxStep; i++) {
     const t = i / totalSteps;
-    const curr = sampleHelix(t, rect.width, rect.height);
+    const curr = points[i];
 
     const isFront = (curr.z + prev.z) * 0.5 >= 0;
     const belongsHere = props.layer === 'front' ? isFront : !isFront;
@@ -144,15 +149,16 @@ function renderSpiral() {
   }
 
   // Draw glowing head particle if ascending
-  const head = sampleHelix(p, rect.width, rect.height);
+  const head = sampleHelix(p, width, height);
   const headIsFront = head.z >= 0;
   const isAscending = props.active && p > 0.01 && p < 0.995;
 
   if (props.layer === 'front') {
     if (isAscending) {
+      const rect = canvas.getBoundingClientRect();
       emit('head-move', {
-        x: (rect.left + head.x) / window.innerWidth,
-        y: (rect.top + head.y) / window.innerHeight,
+        x: (rect.left + head.x * rect.width / width) / window.innerWidth,
+        y: (rect.top + head.y * rect.height / height) / window.innerHeight,
         active: true,
       });
     } else {
@@ -181,19 +187,22 @@ function renderSpiral() {
 }
 
 watch(
-  () => [props.progress, props.elapsedSeconds, props.active],
+  () => [props.progress, props.active, props.active ? props.elapsedSeconds : 0],
   () => {
     renderSpiral();
   },
 );
 
 onMounted(() => {
-  renderSpiral();
-  window.addEventListener('resize', renderSpiral, { passive: true });
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+  resize();
+  observer = new ResizeObserver(resize);
+  observer.observe(canvas);
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', renderSpiral);
+  observer?.disconnect();
 });
 </script>
 

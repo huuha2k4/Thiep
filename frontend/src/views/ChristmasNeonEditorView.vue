@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ArrowLeft, Copy, ExternalLink, Eye, Music, Plus, Sparkles, X } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import MusicSelect from '../components/MusicSelect.vue';
 import { listMusicOptions, type MusicOption } from '../services/music';
-import ChristmasNeonTemplate from '../templates/christmas/christmas-neon/ChristmasNeonTemplate.vue';
 import { christmasNeonDemoData } from '../templates/christmas/christmas-neon/demo-data';
 import type { ChristmasNeonContent, ChristmasNeonShare } from '../templates/christmas/christmas-neon/types';
 
 const route = useRoute();
+const ChristmasNeonTemplate = defineAsyncComponent(() => import('../templates/christmas/christmas-neon/ChristmasNeonTemplate.vue'));
 const variant = computed<'pink' | 'ice'>(() => (route.meta.variant === 'ice' ? 'ice' : 'pink'));
 const templateTitle = computed(() => (variant.value === 'ice' ? 'Cây thông Noel 2' : 'Cây thông Neon'));
 

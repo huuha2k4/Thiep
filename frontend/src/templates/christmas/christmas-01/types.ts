@@ -13,6 +13,7 @@ export type ChristmasSceneState =
 
 export interface ChristmasPhotoItem {
   url: string;
+  mobileUrl?: string;
   caption?: string;
 }
 

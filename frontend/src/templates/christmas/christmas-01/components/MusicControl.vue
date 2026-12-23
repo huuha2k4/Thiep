@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Volume2, VolumeX } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import christmasWaltzUrl from '../assets/christmas-waltz.wav';
+import christmasWaltzUrl from '../assets/christmas-waltz.mp3';
 
 const props = withDefaults(
   defineProps<{
@@ -155,7 +155,7 @@ defineExpose({
       ref="audioRef"
       :src="effectiveSrc"
       loop
-      preload="auto"
+      preload="none"
       @error="handleError"
     />
     <button

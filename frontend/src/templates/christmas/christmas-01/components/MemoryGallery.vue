@@ -10,6 +10,7 @@ const props = withDefaults(
   defineProps<{
     memories: ChristmasPhotoItem[];
     recipientName: string;
+    paused?: boolean;
     reducedMotion?: boolean;
   }>(),
   {
@@ -111,6 +112,7 @@ onBeforeUnmount(() => {
     <SnowCanvas
       mode="front"
       :z-index="28"
+      :paused="paused"
       :reduced-motion="reducedMotion"
     />
 
@@ -142,11 +144,10 @@ onBeforeUnmount(() => {
             <span class="washi-tape washi-top-left" aria-hidden="true" />
             <span class="washi-tape washi-top-right" aria-hidden="true" />
             <div class="photo-frame photo-frame--hero">
-              <img
-                :src="layout.hero.url"
-                :alt="layout.hero.caption || 'Kỷ niệm Giáng sinh'"
-                loading="lazy"
-              />
+              <picture>
+                <source v-if="layout.hero.mobileUrl" media="(max-width: 767px)" :srcset="layout.hero.mobileUrl" />
+                <img :src="layout.hero.url" :alt="layout.hero.caption || 'Kỷ niệm Giáng sinh'" loading="lazy" decoding="async" />
+              </picture>
             </div>
             <span v-if="layout.hero.caption" class="polaroid-note">
               {{ layout.hero.caption }}
@@ -174,11 +175,10 @@ onBeforeUnmount(() => {
                 class="photostrip-slot"
                 @click="openPhoto(photo)"
               >
-                <img
-                  :src="photo.url"
-                  :alt="photo.caption || `Kỷ niệm ${idx + 2}`"
-                  loading="lazy"
-                />
+                <picture>
+                  <source v-if="photo.mobileUrl" media="(max-width: 767px)" :srcset="photo.mobileUrl" />
+                  <img :src="photo.url" :alt="photo.caption || `Kỷ niệm ${idx + 2}`" loading="lazy" decoding="async" />
+                </picture>
                 <span v-if="photo.caption" class="strip-caption">
                   {{ photo.caption }}
                 </span>
@@ -215,11 +215,10 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
               <div class="photo-frame">
-                <img
-                  :src="photo.url"
-                  :alt="photo.caption || 'Kỷ niệm Giáng sinh'"
-                  loading="lazy"
-                />
+                <picture>
+                  <source v-if="photo.mobileUrl" media="(max-width: 767px)" :srcset="photo.mobileUrl" />
+                  <img :src="photo.url" :alt="photo.caption || 'Kỷ niệm Giáng sinh'" loading="lazy" decoding="async" />
+                </picture>
               </div>
               <span v-if="photo.caption" class="polaroid-note">
                 {{ photo.caption }}

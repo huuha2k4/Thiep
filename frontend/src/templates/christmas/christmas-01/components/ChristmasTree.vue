@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import giftsBaseUrl from '../assets/gifts-base.webp';
+import giftsBaseMobileUrl from '../assets/gifts-base-mobile.webp';
 import treeDarkUrl from '../assets/tree-dark-only.webp';
+import treeDarkMobileUrl from '../assets/tree-dark-only-mobile.webp';
 import treeLitUrl from '../assets/tree-lit-only.webp';
+import treeLitMobileUrl from '../assets/tree-lit-only-mobile.webp';
 import type { ChristmasSceneState, TimelineMetrics } from '../types';
 import SpiralLight from './SpiralLight.vue';
 import StarGlow from './StarGlow.vue';
@@ -134,36 +137,25 @@ defineExpose({
         />
 
         <!-- Unlit dark tree layer (without gifts) -->
-        <img
-          :src="treeDarkUrl"
-          alt="Cây thông Giáng sinh"
-          class="tree-layer tree-layer--dark"
-          draggable="false"
-          @load="emit('tree-loaded')"
-        />
+        <picture>
+          <source media="(max-width: 767px)" :srcset="treeDarkMobileUrl" />
+          <img :src="treeDarkUrl" alt="Cây thông Giáng sinh" class="tree-layer tree-layer--dark" fetchpriority="high" draggable="false" @load="emit('tree-loaded')" />
+        </picture>
 
         <!-- Illuminated tree layer revealed from bottom to top -->
-        <img
-          :src="treeLitUrl"
-          alt=""
-          aria-hidden="true"
-          class="tree-layer tree-layer--lit"
-          :style="revealMaskStyle"
-          draggable="false"
-        />
+        <picture>
+          <source media="(max-width: 767px)" :srcset="treeLitMobileUrl" />
+          <img :src="treeLitUrl" alt="" aria-hidden="true" class="tree-layer tree-layer--lit" :style="revealMaskStyle" draggable="false" />
+        </picture>
 
         <!-- Gift boxes at the base, revealed only when camera pulls back -->
-        <img
-          :src="giftsBaseUrl"
-          alt=""
-          aria-hidden="true"
-          class="tree-layer tree-layer--gifts"
-          :style="{
-            opacity: metrics.giftsReveal,
-            transform: `translateY(${((1 - metrics.giftsReveal) * 14).toFixed(1)}px)`,
-          }"
-          draggable="false"
-        />
+        <picture>
+          <source media="(max-width: 767px)" :srcset="giftsBaseMobileUrl" />
+          <img
+            :src="giftsBaseUrl" alt="" aria-hidden="true" class="tree-layer tree-layer--gifts" draggable="false"
+            :style="{ opacity: metrics.giftsReveal, transform: `translateY(${((1 - metrics.giftsReveal) * 14).toFixed(1)}px)` }"
+          />
+        </picture>
 
         <!-- Dense LED string bulbs anchored inside the pine foliage -->
         <TreeLightsCanvas

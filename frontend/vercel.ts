@@ -37,6 +37,7 @@ const apiProxyTarget = resolveApiProxyTarget();
 
 const config: VercelConfig = {
   framework: 'vite',
+  headers: [routes.cacheControl('/assets/:path*', { public: true, immutable: true, maxAge: '365days' })],
   rewrites: [
     routes.rewrite('/api/:path*', `${apiProxyTarget}/api/:path*`),
     routes.rewrite(

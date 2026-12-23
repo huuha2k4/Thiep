@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import MusicSelect from '../components/MusicSelect.vue';
 import {
@@ -31,8 +31,7 @@ import {
   type CardStatus,
   type TemplateMetadata,
 } from '../services/cards';
-import ChristmasTemplate from '../templates/christmas/christmas-01/ChristmasTemplate.vue';
-import { christmasDemoData } from '../templates/christmas/christmas-01/demo-data';
+import { sampleGreetingTitle, sampleGreetingMessage } from '../templates/christmas/christmas-01/sample-greeting';
 import type { ChristmasCardContent } from '../templates/christmas/christmas-01/types';
 import { authError } from '../utils/auth-form';
 
@@ -44,8 +43,10 @@ interface EditablePhoto {
 
 const route = useRoute();
 const router = useRouter();
+const ChristmasTemplate = defineAsyncComponent(() => import('../templates/christmas/christmas-01/ChristmasTemplate.vue'));
 
-const loading = ref(true);
+const loading = ref(typeof route.params.id === 'string' && Boolean(route.params.id));
+const loadingMetadata = ref(true);
 const saving = ref(false);
 const publishing = ref(false);
 const uploadingTarget = ref<'cover' | 'memory' | null>(null);
@@ -95,7 +96,7 @@ const form = reactive({
   title: 'Thiệp Giáng sinh lấp lánh',
   senderName: '',
   recipientName: '',
-  greetingTitle: christmasDemoData.greetingTitle,
+  greetingTitle: sampleGreetingTitle,
   message: defaultMessage,
   coverPhotos: [] as EditablePhoto[],
   memories: [] as EditablePhoto[],
@@ -137,8 +138,8 @@ const publicUrl = computed(() => {
 const previewContent = computed<ChristmasCardContent>(() => ({
   senderName: form.senderName,
   recipientName: form.recipientName,
-  greetingTitle: form.greetingTitle.trim() || christmasDemoData.greetingTitle,
-  message: form.message.trim() || christmasDemoData.message,
+  greetingTitle: form.greetingTitle.trim() || sampleGreetingTitle,
+  message: form.message.trim() || sampleGreetingMessage,
   coverPhotos: form.coverPhotos.filter((p) => p.url).map((p) => ({ url: p.url, caption: p.caption.trim() || undefined })),
   memories: form.memories.filter((p) => p.url).map((p) => ({ url: p.url, caption: p.caption.trim() || undefined })),
   floatingMessages: form.floatingMessages.map((line) => line.trim()).filter(Boolean),
@@ -180,26 +181,24 @@ function applyCardDetail(card: CardDetail) {
   form.musicKey = card.content.musicKey ?? '';
 }
 
-onMounted(async () => {
-  loading.value = true;
+onMounted(() => {
+  void getTemplateMetadata('christmas-01').then((meta) => {
+    templateMeta.value = meta;
+    if (!loading.value && !cardId.value && meta.musicOptions.length) form.musicKey = meta.musicOptions[0]!.key;
+  }).catch(() => undefined).finally(() => { loadingMetadata.value = false; });
+  if (cardId.value) void loadDraft(cardId.value);
+});
+
+async function loadDraft(id: string) {
   error.value = '';
   try {
-    const [meta, detail] = await Promise.all([
-      getTemplateMetadata('christmas-01').catch(() => null),
-      cardId.value ? getCard(cardId.value) : Promise.resolve(null),
-    ]);
-    templateMeta.value = meta;
-    if (detail) {
-      applyCardDetail(detail);
-    } else if (meta?.musicOptions.length) {
-      form.musicKey = meta.musicOptions[0]!.key;
-    }
+    applyCardDetail(await getCard(id));
   } catch (cause) {
     error.value = authError(cause);
   } finally {
     loading.value = false;
   }
-});
+}
 
 function buildTextContent() {
   return {
@@ -393,7 +392,7 @@ function removeFloatingWish(index: number) {
 }
 
 function fillSampleContent() {
-  form.greetingTitle = christmasDemoData.greetingTitle;
+  form.greetingTitle = sampleGreetingTitle;
   form.message = defaultMessage;
   form.floatingMessages = [...defaultFloatingMessages];
   notice.value = 'Đã điền nội dung gợi ý. Bạn có thể chỉnh sửa lại theo ý mình.';
@@ -434,7 +433,7 @@ async function copyPublicUrl() {
             <span>Xem trước</span>
           </button>
 
-          <button type="button" class="btn-outline" :disabled="saving || loading" @click="saveDraft(false)">
+          <button type="button" class="btn-outline" :disabled="saving || loading || loadingMetadata" @click="saveDraft(false)">
             <LoaderCircle v-if="saving" class="spinner" :size="16" />
             <Save v-else :size="16" />
             <span>{{ saving ? 'Đang lưu…' : 'Lưu nháp' }}</span>
@@ -443,7 +442,7 @@ async function copyPublicUrl() {
           <button
             type="button"
             class="btn-primary"
-            :disabled="publishing || loading"
+            :disabled="publishing || loading || loadingMetadata"
             @click="handlePublishToggle"
           >
             <LoaderCircle v-if="publishing" class="spinner" :size="16" />
@@ -540,7 +539,7 @@ async function copyPublicUrl() {
                 <button
                   type="button"
                   class="btn-outline"
-                  :disabled="form.coverPhotos.length >= limits.coverPhotos || uploadingTarget !== null"
+                  :disabled="loadingMetadata || form.coverPhotos.length >= limits.coverPhotos || uploadingTarget !== null"
                   @click="coverInputRef?.click()"
                 >
                   <LoaderCircle v-if="uploadingTarget === 'cover'" class="spinner" :size="15" />
@@ -590,7 +589,7 @@ async function copyPublicUrl() {
                 <button
                   type="button"
                   class="btn-outline"
-                  :disabled="form.memories.length >= limits.memories || uploadingTarget !== null"
+                  :disabled="loadingMetadata || form.memories.length >= limits.memories || uploadingTarget !== null"
                   @click="memoryInputRef?.click()"
                 >
                   <LoaderCircle v-if="uploadingTarget === 'memory'" class="spinner" :size="15" />
@@ -682,12 +681,13 @@ async function copyPublicUrl() {
                   <Music :size="17" />
                   <span>Nhạc nền</span>
                 </div>
-                <MusicSelect v-model="form.musicKey" :options="musicOptions" />
+                <MusicSelect v-model="form.musicKey" :options="musicOptions" :disabled="loadingMetadata" />
                 <audio
                   v-if="selectedMusic?.previewUrl" :key="selectedMusic.key" :src="selectedMusic.previewUrl"
                   controls preload="none" class="music-preview" :aria-label="`Nghe thử ${selectedMusic.label}`"
                 />
-                <p v-if="!musicOptions.length" class="music-hint">
+                <p v-if="loadingMetadata" class="music-hint" role="status">Đang tải thư viện nhạc…</p>
+                <p v-else-if="!musicOptions.length" class="music-hint">
                   Thư viện nhạc hiện chưa có bài nào.
                 </p>
               </div>
