@@ -3,6 +3,7 @@ import { ArrowLeft, RotateCcw } from '@lucide/vue';
 import * as THREE from 'three';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { canvasPixelRatio } from '../composables/canvas-budget';
+import { useRenderQuality } from '../composables/useRenderQuality';
 import type { ChristmasPhotoItem } from '../types';
 
 const props = withDefaults(
@@ -24,6 +25,9 @@ const emit = defineEmits<{
 }>();
 
 const containerRef = ref<HTMLElement | null>(null);
+const { quality, profile } = useRenderQuality();
+const rendererStatus = ref('Đang chuẩn bị hiệu ứng 3D…');
+let initFrame: number | null = null;
 
 interface RainTextItem {
   sprite: THREE.Sprite;
@@ -48,16 +52,16 @@ const X_BOUND = 21;
 const Z_MIN = -24;
 const Z_MAX = 8;
 
-function createTextTexture(text: string): { texture: THREE.CanvasTexture; aspect: number } {
+function createTextTexture(text: string, scale: number): { texture: THREE.CanvasTexture; aspect: number } {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
-  const fontSize = 36;
+  const fontSize = 36 * scale;
   const font = `600 ${fontSize}px "Playfair Display Variable", "Be Vietnam Pro", Georgia, serif`;
   ctx.font = font;
   const metrics = ctx.measureText(text);
-  const padX = 28;
-  const padY = 20;
-  const w = Math.min(1024, Math.ceil(metrics.width + padX * 2));
+  const padX = 28 * scale;
+  const padY = 20 * scale;
+  const w = Math.min(1024 * scale, Math.ceil(metrics.width + padX * 2));
   const h = Math.ceil(fontSize * 1.45 + padY * 2);
 
   canvas.width = w;
@@ -67,7 +71,7 @@ function createTextTexture(text: string): { texture: THREE.CanvasTexture; aspect
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(255, 255, 255, 0.74)';
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 14 * scale;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(text, w / 2, h / 2);
 
@@ -218,18 +222,12 @@ function initThree() {
   const height = Math.max(1, window.innerHeight);
   const aspect = width / height;
   const isMobile = width < 768;
-  const cores = navigator.hardwareConcurrency || 4;
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  const constrained = cores <= 4 || (memory !== undefined && memory <= 4);
-  const perfScale = constrained ? 0.78 : 1;
-
-  // Desktop: 100-150 lines (~125); Mobile: 60-90 lines (~76)
-  const textCount = isMobile
-    ? Math.round(72 * perfScale)
-    : Math.max(105, Math.round(132 * perfScale));
-  const ornamentCount = isMobile
-    ? Math.round(74 * perfScale)
-    : Math.round(160 * perfScale);
+  const textCount = isMobile ? 58 : 132;
+  const ornamentCount = isMobile ? 54 : 160;
+  const webglRatio = (w: number, h: number) => Math.min(
+    canvasPixelRatio(w, h, quality.value),
+    isMobile ? (quality.value === 'HIGH' ? 1.25 : 1.05) : 2,
+  );
 
   sceneObj = new THREE.Scene();
   sceneObj.fog = new THREE.FogExp2(0x160309, 0.036);
@@ -243,14 +241,14 @@ function initThree() {
     alpha: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(canvasPixelRatio());
+  renderer.setPixelRatio(webglRatio(width, height));
   renderer.setSize(width, height);
   container.appendChild(renderer.domElement);
 
   // Reuse one glyph texture per phrase across the three material colors.
   const phrases =
     props.floatingMessages.length > 0
-      ? props.floatingMessages
+      ? [...new Set(props.floatingMessages)]
       : ['Merry Christmas', 'Giáng sinh an lành'];
 
   const textPool: Array<{
@@ -258,10 +256,14 @@ function initThree() {
     aspect: number;
   }> = [];
 
-  for (const phrase of phrases) {
-    const { texture, aspect } = createTextTexture(phrase);
+  const glyphs = phrases.map((phrase) => {
+    const { texture, aspect } = createTextTexture(phrase, isMobile ? 0.75 : 1);
     disposableTextures.push(texture);
-    for (const color of TEXT_COLORS) {
+    return { texture, aspect };
+  });
+  // Cycle through every phrase at each density before repeating a color set.
+  for (const color of TEXT_COLORS) {
+    for (const { texture, aspect } of glyphs) {
       const mat = new THREE.SpriteMaterial({
         map: texture,
         color,
@@ -276,6 +278,7 @@ function initThree() {
 
   // Spawn 3D Text Rain Sprites scaled to actual viewport aspect
   const rainTexts: RainTextItem[] = [];
+  const photoSprites: RainTextItem[] = [];
   let xSpread = Math.min(X_BOUND, Math.max(9, X_BOUND * (aspect / 1.45)));
 
   for (let i = 0; i < textCount; i++) {
@@ -317,9 +320,7 @@ function initThree() {
       return mat;
     });
 
-    const photoSpriteCount = isMobile
-      ? Math.round(12 * perfScale)
-      : Math.round(20 * perfScale);
+    const photoSpriteCount = isMobile ? 12 : 20;
 
     for (let i = 0; i < photoSpriteCount; i++) {
       const mat = photoMats[i % photoMats.length];
@@ -335,7 +336,7 @@ function initThree() {
       sprite.position.set(bx, by, z);
       sceneObj.add(sprite);
 
-      rainTexts.push({
+      photoSprites.push({
         sprite,
         speedY: 1.2 + depthNorm * 1.4 + Math.random() * 0.45,
         swayPhase: Math.random() * Math.PI * 2,
@@ -449,14 +450,27 @@ function initThree() {
     camera.fov = nextAspect < 0.75 ? 66 : nextAspect < 1.1 ? 60 : 56;
     camera.aspect = nextAspect;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(canvasPixelRatio());
+    renderer.setPixelRatio(webglRatio(w, h));
     renderer.setSize(w, h);
     requestFrame();
   }
 
+  function updateDensity() {
+    const density = profile.value.ornamentDensity;
+    const textLimit = Math.max(phrases.length, Math.round(rainTexts.length * density));
+    const photoLimit = Math.max(photoItems.length, Math.round(photoSprites.length * density));
+    for (const [index, item] of rainTexts.entries()) item.sprite.visible = index < textLimit;
+    for (const [index, item] of photoSprites.entries()) item.sprite.visible = index < photoLimit;
+    for (const [index, item] of ornaments.entries()) item.sprite.visible = index < Math.round(ornaments.length * density);
+  }
+
+  updateDensity();
+  const fallingTextAndPhotos = [...rainTexts, ...photoSprites];
+
   window.addEventListener('resize', onResize, { passive: true });
 
   let lastTime = 0;
+  let nextRenderAt = 0;
   let elapsed = 0;
   const radius = 16;
 
@@ -465,15 +479,22 @@ function initThree() {
     if (document.hidden) return;
     if (!renderer || !sceneObj || !camera) return;
     if (lastTime === 0) lastTime = now;
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    const delta = now - lastTime;
+    const interval = profile.value.scene3dInterval;
+    if (interval && now + 1 < nextRenderAt && !props.reducedMotion) {
+      requestFrame();
+      return;
+    }
+    nextRenderAt = interval ? Math.max(now, nextRenderAt ? nextRenderAt + interval : now + interval) : 0;
+    const dt = Math.min(delta / 1000, 0.08);
     lastTime = now;
 
     if (!document.hidden && !props.reducedMotion) {
       elapsed += dt;
 
       // Update falling 3D text lines & recycle at bottom
-      for (let i = 0; i < rainTexts.length; i++) {
-        const item = rainTexts[i];
+      for (const item of fallingTextAndPhotos) {
+        if (!item.sprite.visible) continue;
         item.sprite.position.y -= item.speedY * dt;
         item.sprite.position.x =
           item.baseX + Math.sin(elapsed * 0.9 + item.swayPhase) * item.swayAmp;
@@ -488,6 +509,7 @@ function initThree() {
       // Update sparks, hearts, and snowflakes
       for (let i = 0; i < ornaments.length; i++) {
         const o = ornaments[i];
+        if (!o.sprite.visible) continue;
         o.sprite.position.y -= o.speedY * dt;
         o.sprite.position.x =
           o.baseX + Math.sin(elapsed * 1.2 + o.swayPhase) * o.swayAmp;
@@ -520,6 +542,7 @@ function initThree() {
 
   function updateVisibility() {
     lastTime = 0;
+    nextRenderAt = 0;
     if (document.hidden && rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -529,6 +552,12 @@ function initThree() {
   }
   document.addEventListener('visibilitychange', updateVisibility);
   const stopWatching = watch(() => props.reducedMotion, requestFrame);
+  const stopQuality = watch(quality, () => {
+    updateDensity();
+    lastTime = 0;
+    nextRenderAt = 0;
+    onResize();
+  });
   requestFrame();
 
   return () => {
@@ -539,21 +568,30 @@ function initThree() {
     window.removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', updateVisibility);
     stopWatching();
+    stopQuality();
   };
 }
 
 let cleanupListeners: (() => void) | undefined;
 
 onMounted(() => {
-  cleanupListeners = initThree();
+  // Let the transition and its status paint before allocating WebGL resources.
+  initFrame = requestAnimationFrame(() => {
+    initFrame = requestAnimationFrame(() => {
+      initFrame = null;
+      try {
+        cleanupListeners = initThree();
+        rendererStatus.value = '';
+      } catch (error) {
+        releaseResources();
+        rendererStatus.value = 'Thiết bị hiện không mở được hiệu ứng 3D.';
+        console.warn('Unable to start the Christmas 3D renderer.', error);
+      }
+    });
+  });
 });
 
-onBeforeUnmount(() => {
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId);
-    rafId = null;
-  }
-  cleanupListeners?.();
+function releaseResources() {
   for (const image of pendingImages) {
     releaseImage(image);
     image.removeAttribute('src');
@@ -569,6 +607,16 @@ onBeforeUnmount(() => {
   renderer = null;
   sceneObj = null;
   camera = null;
+}
+
+onBeforeUnmount(() => {
+  if (initFrame !== null) cancelAnimationFrame(initFrame);
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  cleanupListeners?.();
+  releaseResources();
 });
 </script>
 
@@ -579,6 +627,7 @@ onBeforeUnmount(() => {
   >
     <div ref="containerRef" class="three-stage" />
     <div class="space-vignette" aria-hidden="true" />
+    <p v-if="rendererStatus" class="renderer-status" role="status">{{ rendererStatus }}</p>
 
     <!-- Compact circular icon-only controls -->
     <div class="space-controls">
@@ -619,6 +668,14 @@ onBeforeUnmount(() => {
   inset: 0;
   touch-action: none;
   cursor: grab;
+}
+
+.renderer-status {
+  position: absolute;
+  inset: 45% 16px auto;
+  z-index: 2;
+  text-align: center;
+  color: #fff4e0;
 }
 
 .three-stage:active {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { canvasPixelRatio } from '../composables/canvas-budget';
+import { useRenderQuality } from '../composables/useRenderQuality';
 
 const props = withDefaults(
   defineProps<{
@@ -25,11 +26,13 @@ interface LedBulb {
 }
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const { quality, profile } = useRenderQuality();
 const halos = new Map<string, HTMLCanvasElement>();
 let ctx: CanvasRenderingContext2D | null = null;
 let width = 0;
 let height = 0;
 let observer: ResizeObserver | undefined;
+let lastPaint = -Infinity;
 
 // Deterministic pseudo-random generator for stable organic LED placement
 function seeded(seed: number): number {
@@ -84,12 +87,14 @@ function resize() {
   if (!canvas) return;
   width = canvas.clientWidth;
   height = canvas.clientHeight;
-  const dpr = canvasPixelRatio();
-  canvas.width = Math.floor(width * dpr);
-  canvas.height = Math.floor(height * dpr);
+  const dpr = canvasPixelRatio(width, height, quality.value);
+  const pixelWidth = Math.floor(width * dpr);
+  const pixelHeight = Math.floor(height * dpr);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   ctx = canvas.getContext('2d');
   ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
-  renderLights();
+  renderLights(true);
 }
 
 function getHalo(bulb: LedBulb) {
@@ -105,18 +110,25 @@ function getHalo(bulb: LedBulb) {
     grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
     drawing.fillStyle = grad;
     drawing.fillRect(0, 0, 48, 48);
+    drawing.fillStyle = '#fff';
+    drawing.beginPath();
+    drawing.arc(24, 24, 3.8, 0, 2 * Math.PI);
+    drawing.fill();
     halos.set(bulb.color, sprite);
   }
   return sprite;
 }
 
-function renderLights() {
+function renderLights(force = false) {
   if (!ctx) return;
+  const now = performance.now();
+  if (!force && props.revealProgress > 0 && now - lastPaint < profile.value.decorationInterval - 2) return;
+  lastPaint = now;
   ctx.clearRect(0, 0, width, height);
 
   if (props.revealProgress <= 0.01) return;
 
-  for (let i = 0; i < BULBS.length; i++) {
+  for (let i = 0; i < BULBS.length; i += profile.value.lightStep) {
     const b = BULBS[i];
     // Activate progressively from bottom (yPct ~0.78) to top (yPct ~0.14)
     const bulbHeightNorm = 1 - (b.yPct - 0.1) / 0.72;
@@ -135,21 +147,15 @@ function renderLights() {
     ctx.globalAlpha = alpha;
     ctx.drawImage(getHalo(b), cx - haloR, cy - haloR, haloR * 2, haloR * 2);
 
-    // Crisp bright LED diode core
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(cx, cy, b.radius * 0.65, 0, Math.PI * 2);
-    ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
 
 watch(
   () => [props.revealProgress, props.reducedMotion ? 0 : props.elapsedSeconds],
-  () => {
-    renderLights();
-  },
+  (current, previous) => renderLights(current[0] === 1 && previous[0] !== 1),
 );
+watch(quality, resize, { flush: 'post' });
 
 onMounted(() => {
   const canvas = canvasRef.value;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { canvasPixelRatio } from '../composables/canvas-budget';
+import { useRenderQuality } from '../composables/useRenderQuality';
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const { quality, profile } = useRenderQuality();
 
 const TURNS = 4.25;
 const START_Y = 0.81;
@@ -36,6 +38,9 @@ let width = 0;
 let height = 0;
 let points: HelixPoint[] = [];
 let observer: ResizeObserver | undefined;
+let lastPaint = -Infinity;
+let wasAscending = false;
+let headSprite: HTMLCanvasElement | undefined;
 
 export interface HelixPoint {
   x: number;
@@ -71,24 +76,31 @@ function resize() {
   if (!canvas) return;
   width = canvas.clientWidth;
   height = canvas.clientHeight;
-  const dpr = canvasPixelRatio();
-  canvas.width = Math.floor(width * dpr);
-  canvas.height = Math.floor(height * dpr);
+  const dpr = canvasPixelRatio(width, height, quality.value);
+  const pixelWidth = Math.floor(width * dpr);
+  const pixelHeight = Math.floor(height * dpr);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   canvas.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0);
   points = Array.from({ length: totalSteps + 1 }, (_, step) => sampleHelix(step / totalSteps, width, height));
-  renderSpiral();
+  renderSpiral(true);
 }
 
-function renderSpiral() {
+function renderSpiral(force = false) {
   const canvas = canvasRef.value;
   if (!canvas || !width || !height) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.clearRect(0, 0, width, height);
-
   const p = Math.max(0, Math.min(1, props.progress));
+  const isAscending = props.active && p > 0.01 && p < 0.995;
+  const now = performance.now();
+  if (!force && isAscending && wasAscending && now - lastPaint < profile.value.decorationInterval - 2) return;
+  lastPaint = now;
+  const stopEmitting = wasAscending && !isAscending;
+  wasAscending = isAscending;
+  ctx.clearRect(0, 0, width, height);
   if (p <= 0.002) {
-    if (props.layer === 'front') {
+    if (props.layer === 'front' && stopEmitting) {
       emit('head-move', { x: 0.5, y: 0.5, active: false });
     }
     return;
@@ -96,62 +108,40 @@ function renderSpiral() {
 
   const maxStep = Math.floor(p * totalSteps);
   const tailWindow = 0.24;
-
-  // Draw ribbon segments matching this layer (front: z >= 0, back: z < 0)
-  let prev = points[0];
+  const bands = profile.value.ribbonBands;
+  const paths = Array.from({ length: bands + 1 }, () => new Path2D());
+  const endFade = p > 0.88 ? Math.max(0, (1 - p) / 0.12) : 1;
+  const front = props.layer === 'front';
+  const settledAlpha = p >= 0.98 ? 0.09 : 0.18;
+  const layerOpacity = front ? 1 : 0.34;
   for (let i = 1; i <= maxStep; i++) {
-    const t = i / totalSteps;
+    const prev = points[i - 1];
     const curr = points[i];
-
-    const isFront = (curr.z + prev.z) * 0.5 >= 0;
-    const belongsHere = props.layer === 'front' ? isFront : !isFront;
-
-    if (belongsHere) {
-      const distFromHead = p - t;
-      const inTail = distFromHead <= tailWindow;
-      const endFade = p > 0.88 ? Math.max(0, (1 - p) / 0.12) : 1;
-      const tailStrength = inTail
-        ? (1 - distFromHead / tailWindow) * endFade
-        : 0;
-
-      // Persistent soft delicate fairy-ribbon after head passes
-      const settledAlpha = p >= 0.98 ? 0.09 : 0.18;
-      const baseAlpha = Math.max(settledAlpha, tailStrength * 0.88);
-      const layerOpacity = props.layer === 'front' ? 1 : 0.34;
-      const alpha = baseAlpha * layerOpacity;
-
-      const lineWidth =
-        props.layer === 'front'
-          ? 1.1 + tailStrength * 3.0
-          : 0.9 + tailStrength * 2.0;
-
-      // Outer warm glow
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = `rgba(255, 224, 150, ${(alpha * 0.38).toFixed(3)})`;
-      ctx.lineWidth = lineWidth * 3.2;
-      ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y);
-      ctx.lineTo(curr.x, curr.y);
-      ctx.stroke();
-
-      // Inner bright core
-      ctx.strokeStyle = `rgba(255, 248, 224, ${(alpha * 0.95).toFixed(3)})`;
-      ctx.lineWidth = lineWidth;
-      ctx.beginPath();
-      ctx.moveTo(prev.x, prev.y);
-      ctx.lineTo(curr.x, curr.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    prev = curr;
+    if ((curr.z + prev.z >= 0) !== front) continue;
+    const tailStrength = Math.max(0, 1 - (p - i / totalSteps) / tailWindow) * endFade;
+    const path = paths[Math.round(tailStrength * bands)];
+    path.moveTo(prev.x, prev.y);
+    path.lineTo(curr.x, curr.y);
   }
+  ctx.lineCap = 'round';
+  for (const [index, path] of paths.entries()) {
+    const strength = index / bands;
+    const alpha = Math.max(settledAlpha, strength * 0.88) * layerOpacity;
+    const lineWidth = front ? 1.1 + strength * 3 : 0.9 + strength * 2;
+    ctx.strokeStyle = '#ffe096';
+    ctx.globalAlpha = alpha * (quality.value === 'LOW' ? 0.28 : 0.38);
+    ctx.lineWidth = lineWidth * 3.2;
+    ctx.stroke(path);
+    ctx.strokeStyle = '#fff8e0';
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke(path);
+  }
+  ctx.globalAlpha = 1;
 
   // Draw glowing head particle if ascending
   const head = sampleHelix(p, width, height);
   const headIsFront = head.z >= 0;
-  const isAscending = props.active && p > 0.01 && p < 0.995;
 
   if (props.layer === 'front') {
     if (isAscending) {
@@ -161,7 +151,7 @@ function renderSpiral() {
         y: (rect.top + head.y * rect.height / height) / window.innerHeight,
         active: true,
       });
-    } else {
+    } else if (stopEmitting) {
       emit('head-move', { x: 0.5, y: 0.5, active: false });
     }
   }
@@ -171,27 +161,30 @@ function renderSpiral() {
     const pulse = 1 + 0.14 * Math.sin(props.elapsedSeconds * 14);
     const r = 22 * pulse;
 
-    ctx.save();
     ctx.globalAlpha = headAlpha;
-    const grad = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, r);
-    grad.addColorStop(0, '#FFFFFF');
-    grad.addColorStop(0.22, '#FFF4CC');
-    grad.addColorStop(0.55, 'rgba(234, 203, 134, 0.55)');
-    grad.addColorStop(1, 'rgba(234, 203, 134, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    if (!headSprite) {
+      headSprite = document.createElement('canvas');
+      headSprite.width = headSprite.height = 64;
+      const drawing = headSprite.getContext('2d')!;
+      const grad = drawing.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.22, '#FFF4CC');
+      grad.addColorStop(0.55, 'rgba(234, 203, 134, 0.55)');
+      grad.addColorStop(1, 'rgba(234, 203, 134, 0)');
+      drawing.fillStyle = grad;
+      drawing.fillRect(0, 0, 64, 64);
+    }
+    ctx.drawImage(headSprite, head.x - r, head.y - r, 2 * r, 2 * r);
+    ctx.globalAlpha = 1;
   }
 }
 
 watch(
   () => [props.progress, props.active, props.active ? props.elapsedSeconds : 0],
-  () => {
-    renderSpiral();
-  },
+  () => renderSpiral(),
+  { flush: 'post' },
 );
+watch(quality, resize, { flush: 'post' });
 
 onMounted(() => {
   const canvas = canvasRef.value;

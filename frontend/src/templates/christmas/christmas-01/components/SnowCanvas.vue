@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { canvasPixelRatio } from '../composables/canvas-budget';
+import { useRenderQuality } from '../composables/useRenderQuality';
 import {
   createAmbientDust,
   createSnowflakes,
@@ -34,6 +35,7 @@ const props = withDefaults(
 );
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const { quality, profile } = useRenderQuality();
 let ctx: CanvasRenderingContext2D | null = null;
 let width = 0;
 let height = 0;
@@ -45,6 +47,7 @@ let rafId: number | null = null;
 let lastTime = 0;
 let emitterAccum = 0;
 const glowSprites = new Map<string, HTMLCanvasElement>();
+const recycledSparks: GoldDustParticle[] = [];
 
 function drawGlow(x: number, y: number, radius: number, color?: string) {
   const key = color ?? 'snow';
@@ -67,6 +70,8 @@ function drawGlow(x: number, y: number, radius: number, color?: string) {
 function initParticles() {
   const density = detectDensityScale();
   const allFlakes = createSnowflakes(width, height, density);
+  // Interleave the three depth layers when drawing a lower-density subset.
+  allFlakes.sort((a, b) => a.swayPhase - b.swayPhase);
   if (props.mode === 'back') {
     flakes = allFlakes.filter((f) => f.layer === 'background');
   } else if (props.mode === 'front') {
@@ -85,23 +90,32 @@ function initParticles() {
 function handleResize() {
   const canvas = canvasRef.value;
   if (!canvas) return;
-  dpr = canvasPixelRatio();
+  const resized = width !== window.innerWidth || height !== window.innerHeight;
   width = window.innerWidth;
   height = window.innerHeight;
-  canvas.width = Math.floor(width * dpr);
-  canvas.height = Math.floor(height * dpr);
+  dpr = canvasPixelRatio(width, height, quality.value);
+  const pixelWidth = Math.floor(width * dpr);
+  const pixelHeight = Math.floor(height * dpr);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
   ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  initParticles();
+  if (resized) initParticles();
+  startLoop();
 }
 
 function drawFrame(now: number) {
   if (!ctx) return;
   if (lastTime === 0) lastTime = now;
+  const budget = profile.value;
+  if (!props.reducedMotion && now > lastTime && now - lastTime < budget.decorationInterval - 2) {
+    rafId = requestAnimationFrame(drawFrame);
+    return;
+  }
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
@@ -111,7 +125,8 @@ function drawFrame(now: number) {
   const motionScale = props.reducedMotion ? 0 : 1;
 
   // 1. Snowflakes
-  for (let i = 0; i < flakes.length; i++) {
+  const flakeCount = Math.round(flakes.length * budget.ornamentDensity);
+  for (let i = 0; i < flakeCount; i++) {
     const f = flakes[i];
     if (motionScale > 0) {
       f.y += f.speedY * dt;
@@ -140,7 +155,8 @@ function drawFrame(now: number) {
 
   // 2. Ambient gold dust
   if (props.mode !== 'back') {
-    for (let i = 0; i < ambientDust.length; i++) {
+    const dustCount = Math.round(ambientDust.length * budget.ornamentDensity);
+    for (let i = 0; i < dustCount; i++) {
       const p = ambientDust[i];
       if (motionScale > 0) {
         p.life += dt;
@@ -170,25 +186,24 @@ function drawFrame(now: number) {
     if (
       motionScale > 0 &&
       props.emitterPoint?.active &&
-      burstDust.length < 180
+      burstDust.length < 180 * budget.ornamentDensity
     ) {
-      emitterAccum += dt * 42;
+      emitterAccum += dt * 42 * budget.ornamentDensity;
       while (emitterAccum >= 1) {
         emitterAccum -= 1;
         const px = props.emitterPoint.x * width + (Math.random() - 0.5) * 10;
         const py = props.emitterPoint.y * height + (Math.random() - 0.5) * 10;
-        burstDust.push({
-          x: px,
-          y: py,
-          vx: (Math.random() - 0.5) * 24,
-          vy: 12 + Math.random() * 26,
-          radius: 0.9 + Math.random() * 1.8,
-          alpha: 0.85,
-          life: 0,
-          maxLife: 0.7 + Math.random() * 0.9,
-          twinklePhase: Math.random() * Math.PI * 2,
-          warmColor: Math.random() > 0.35 ? '#FFF0BC' : '#EACB86',
-        });
+        const spark = recycledSparks.pop() ?? { x: 0, y: 0, vx: 0, vy: 0, radius: 0, alpha: 0.85, life: 0, maxLife: 0, twinklePhase: 0, warmColor: '' };
+        spark.x = px;
+        spark.y = py;
+        spark.vx = (Math.random() - 0.5) * 24;
+        spark.vy = 12 + Math.random() * 26;
+        spark.radius = 0.9 + Math.random() * 1.8;
+        spark.alpha = 0.85;
+        spark.life = 0;
+        spark.maxLife = 0.7 + Math.random() * 0.9;
+        spark.warmColor = Math.random() > 0.35 ? '#FFF0BC' : '#EACB86';
+        burstDust.push(spark);
       }
     }
 
@@ -202,7 +217,9 @@ function drawFrame(now: number) {
         p.vx *= 0.98;
         p.vy += 8 * dt;
         if (p.life >= p.maxLife) {
-          burstDust.splice(i, 1);
+          burstDust[i] = burstDust[burstDust.length - 1];
+          burstDust.pop();
+          recycledSparks.push(p);
           continue;
         }
       }
@@ -244,9 +261,10 @@ watch(
     if (!key || !props.burstTrigger || props.mode === 'back') return;
     const bx = props.burstTrigger.x * width;
     const by = props.burstTrigger.y * height;
-    burstDust.push(...spawnBurstDust(bx, by, 52, 1.15));
+    burstDust.push(...spawnBurstDust(bx, by, Math.round(52 * profile.value.ornamentDensity), 1.15));
   },
 );
+watch(quality, handleResize, { flush: 'post' });
 
 watch(
   () => props.paused,
@@ -262,7 +280,6 @@ watch(
 onMounted(() => {
   handleResize();
   window.addEventListener('resize', handleResize, { passive: true });
-  startLoop();
 });
 
 onBeforeUnmount(() => {

@@ -7,6 +7,7 @@ import treeDarkMobileUrl from '../assets/tree-dark-only-mobile.webp';
 import treeLitUrl from '../assets/tree-lit-only.webp';
 import treeLitMobileUrl from '../assets/tree-lit-only-mobile.webp';
 import type { ChristmasSceneState, TimelineMetrics } from '../types';
+import { useRenderQuality } from '../composables/useRenderQuality';
 import SpiralLight from './SpiralLight.vue';
 import StarGlow from './StarGlow.vue';
 import TreeLightsCanvas from './TreeLightsCanvas.vue';
@@ -28,6 +29,7 @@ const emit = defineEmits<{
 }>();
 
 const starWrapperRef = ref<HTMLElement | null>(null);
+const { quality } = useRenderQuality();
 
 // Subtle ornament & pine needle specular glints
 const ORNAMENT_GLINTS = [
@@ -80,7 +82,8 @@ const worldDimStyle = computed(() => {
   const d = props.metrics.worldDimProgress;
   if (d <= 0.01) return {};
   return {
-    filter: `brightness(${(1 - d * 0.45).toFixed(3)}) blur(${(d * 2.2).toFixed(2)}px)`,
+    opacity: 1 - d * 0.42,
+    filter: quality.value === 'HIGH' && props.scene === 'letter-reading' ? 'blur(2px)' : undefined,
   };
 });
 
@@ -109,7 +112,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="tree-world-node">
+  <div class="tree-world-node" :class="{ 'simplified-glow': quality !== 'HIGH' }">
     <div class="tree-dim-group" :style="worldDimStyle">
       <!-- Warm crimson-gold halo behind the tree -->
       <div
@@ -224,7 +227,20 @@ defineExpose({
   inset: 0;
   display: grid;
   place-items: center;
-  will-change: filter;
+}
+
+.simplified-glow .tree-backlight,
+.simplified-glow .tree-base-glow,
+.simplified-glow .tree-layer--lit {
+  filter: none;
+}
+
+.simplified-glow .tree-layer--dark {
+  filter: drop-shadow(0 12px 14px rgba(10, 2, 6, 0.58));
+}
+
+.simplified-glow .tree-layer--gifts {
+  filter: drop-shadow(0 9px 10px rgba(10, 2, 6, 0.55));
 }
 
 .tree-container--book-layer {

@@ -1,4 +1,6 @@
-export function canvasPixelRatio() {
+import { pixelRatio, type RenderQuality } from './quality-controller';
+
+export function canvasPixelRatio(width: number, height: number, quality: RenderQuality) {
   const mobile = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
-  return Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 2);
+  return pixelRatio(window.devicePixelRatio, width, height, mobile, quality);
 }

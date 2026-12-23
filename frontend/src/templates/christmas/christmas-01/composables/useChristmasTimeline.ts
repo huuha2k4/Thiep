@@ -4,6 +4,7 @@ import type { ChristmasSceneState, TimelineMetrics } from '../types';
 
 export interface ChristmasTimelineOptions {
   reducedMotion?: () => boolean;
+  decorationInterval?: () => number;
 }
 
 function getTreeScreenFraction(): number {
@@ -49,6 +50,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
   let bookTl: gsap.core.Timeline | null = null;
   let clockRaf: number | null = null;
   let lastTick = 0;
+  let lastDecorationTick = 0;
   let paused = false;
 
   function killTimelines() {
@@ -61,18 +63,20 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
   function startClockLoop() {
     if (clockRaf !== null || paused || scene.value === 'gallery' || scene.value === 'memory-space' || options.reducedMotion?.()) return;
     lastTick = performance.now();
-    const interval = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches ? 30 : 0;
+    lastDecorationTick = lastTick;
     const tick = (now: number) => {
-      const delta = now - lastTick;
-      if (delta >= interval) {
-        lastTick = now;
-        const seconds = delta / 1000;
-        metrics.value.elapsedSeconds += Math.min(seconds, 0.06);
-        // Advance tween time with visible elapsed time even when WebKit supplies sparse frames.
+      const seconds = Math.max(0, now - lastTick) / 1000;
+      lastTick = now;
+      if (now - lastDecorationTick >= (options.decorationInterval?.() ?? 24)) {
+        metrics.value.elapsedSeconds += Math.min((now - lastDecorationTick) / 1000, 0.08);
+        lastDecorationTick = now;
+      }
+      if (seconds) {
+        // Camera and reveal use visible wall time independently of the decorative update rate.
         advance(introTl, seconds);
         advance(bookTl, seconds);
       }
-      clockRaf = requestAnimationFrame(tick);
+      clockRaf = scene.value === 'letter-reading' ? null : requestAnimationFrame(tick);
     };
     clockRaf = requestAnimationFrame(tick);
   }
@@ -341,6 +345,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     bookTl.call(() => {
       scene.value = 'book-ready';
     });
+    startClockLoop();
   }
 
   function goToScene(next: ChristmasSceneState) {
@@ -374,7 +379,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
       metrics.value.giftsReveal = 1;
       metrics.value.worldDimProgress = 1;
       scene.value = 'letter-reading';
-      startClockLoop();
+      stopClockLoop();
       return;
     }
     scene.value = next;
@@ -391,7 +396,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     if (value) {
       stopClockLoop();
     } else {
-      if (introTl || bookTl || scene.value !== 'tree-base') startClockLoop();
+      if (scene.value !== 'letter-reading' && (introTl || bookTl || scene.value !== 'tree-base')) startClockLoop();
     }
   }
 

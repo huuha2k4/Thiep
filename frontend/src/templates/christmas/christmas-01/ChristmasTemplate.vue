@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PenLine, RotateCcw, Volume2, VolumeX } from '@lucide/vue';
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import ChristmasCornerDecorations from './components/ChristmasCornerDecorations.vue';
 import ChristmasTree from './components/ChristmasTree.vue';
@@ -9,6 +9,8 @@ import MerryChristmasTitle from './components/MerryChristmasTitle.vue';
 import MusicControl from './components/MusicControl.vue';
 import SnowCanvas from './components/SnowCanvas.vue';
 import { useChristmasTimeline } from './composables/useChristmasTimeline';
+import { renderProfiles } from './composables/quality-controller';
+import { provideRenderQuality } from './composables/useRenderQuality';
 import type { ChristmasCardContent } from './types';
 
 const props = defineProps<{
@@ -16,11 +18,13 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
-const FloatingMemories = defineAsyncComponent(() => import('./components/FloatingMemories.vue'));
+const floatingMemories = shallowRef<typeof import('./components/FloatingMemories.vue').default>();
+const memoryLoadFailed = ref(false);
 const MemoryGallery = defineAsyncComponent(() => import('./components/MemoryGallery.vue'));
 const reducedMotion = ref(false);
 const isTabHidden = ref(false);
 const hasAutoStarted = ref(false);
+const quality = provideRenderQuality(() => hasAutoStarted.value && !isTabHidden.value && !reducedMotion.value);
 const treeRef = ref<InstanceType<typeof ChristmasTree> | null>(null);
 const musicRef = ref<InstanceType<typeof MusicControl> | null>(null);
 
@@ -43,6 +47,7 @@ const {
   dispose,
 } = useChristmasTimeline({
   reducedMotion: () => reducedMotion.value,
+  decorationInterval: () => renderProfiles[quality.value].decorationInterval,
 });
 
 const isReceded = computed(() => scene.value === 'gallery' || scene.value === 'memory-space');
@@ -109,6 +114,12 @@ function handleOpenBook() {
 }
 
 watch(scene, (next, prev) => {
+  if (next === 'memory-space' && !floatingMemories.value) {
+    memoryLoadFailed.value = false;
+    void import('./components/FloatingMemories.vue').then(({ default: component }) => {
+      floatingMemories.value = component;
+    }).catch(() => { memoryLoadFailed.value = true; });
+  }
   if (next === 'star-glow' && prev === 'tree-lighting') {
     const center = treeRef.value?.getStarViewportCenter() ?? {
       x: 0.5,
@@ -155,7 +166,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="christmas-experience" :class="{ 'is-tab-hidden': isTabHidden }" aria-label="Thiệp Giáng sinh">
+  <main class="christmas-experience" :class="{ 'is-tab-hidden': isTabHidden }" :data-christmas-scene="scene" :data-render-quality="quality" aria-label="Thiệp Giáng sinh">
     <!-- Fixed Background Layer -->
     <div class="bg-base" aria-hidden="true" />
     <div class="bg-grain" aria-hidden="true" />
@@ -331,8 +342,9 @@ onBeforeUnmount(() => {
 
     <!-- Scene E: Floating 3D Memory Space -->
     <Transition name="scene-fade">
-      <FloatingMemories
-        v-if="scene === 'memory-space'"
+      <component
+        :is="floatingMemories"
+        v-if="scene === 'memory-space' && floatingMemories"
         :memories="props.content.memories"
         :floating-messages="props.content.floatingMessages"
         :back-label="hasAlbum ? 'Quay lại album ảnh' : 'Quay lại thiệp'"
@@ -340,6 +352,12 @@ onBeforeUnmount(() => {
         @back="goToScene(hasAlbum ? 'gallery' : 'letter-reading')"
         @replay="handleReplay"
       />
+      <section v-else-if="scene === 'memory-space'" class="memory-loading">
+        <p role="status">{{ memoryLoadFailed ? 'Chưa tải được không gian lời chúc.' : 'Đang mở lời chúc bay 3D…' }}</p>
+        <button type="button" @click="goToScene(hasAlbum ? 'gallery' : 'letter-reading')">
+          {{ hasAlbum ? 'Quay lại album ảnh' : 'Quay lại thiệp' }}
+        </button>
+      </section>
     </Transition>
   </main>
 </template>
@@ -353,6 +371,23 @@ onBeforeUnmount(() => {
   background-color: #350b1b;
   color: #fff4e0;
   font-family: "Be Vietnam Pro", sans-serif;
+}
+
+.memory-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 27;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: rgba(22, 4, 12, 0.92);
+}
+
+.memory-loading button {
+  border: 1px solid rgba(255, 244, 224, 0.5);
+  border-radius: 999px;
+  padding: 8px 16px;
 }
 
 .is-tab-hidden :deep(*),
