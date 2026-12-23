@@ -1,0 +1,45 @@
+{
+  "name": "frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "typecheck": "vue-tsc --noEmit",
+    "test:e2e": "node test/browser-auth.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/playfair-display": "^5.2.0",
+    "@fontsource/be-vietnam-pro": "^5.2.0",
+    "@fontsource/dancing-script": "^5.3.1",
+    "@fontsource/great-vibes": "^5.3.1",
+    "@lucide/vue": "^1.96.0",
+    "axios": "^1.13.0",
+    "gsap": "^3.15.1",
+    "pinia": "^3.0.0",
+    "three": "^0.188.0",
+    "vue": "^3.5.0",
+    "vue-router": "^4.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "eslint": "^9.39.0",
+    "eslint-plugin-vue": "^10.5.0",
+    "playwright-core": "^1.66.1",
+    "tailwindcss": "^4.1.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vite": "^7.3.0",
+    "vue-tsc": "^3.1.0"
+  }
+}

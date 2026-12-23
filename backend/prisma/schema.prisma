@@ -1,0 +1,143 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+
+  @@map("user_status")
+}
+
+model User {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String     @unique @db.VarChar(255)
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name") @db.VarChar(100)
+  avatarUrl    String?    @map("avatar_url")
+  role         Role       @default(USER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sessions     Session[]
+  cards        Card[]
+
+  @@map("users")
+}
+
+model Session {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  userAgent        String?   @map("user_agent")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sessions_user")
+
+  @@index([userId], map: "idx_sessions_user_id")
+  @@index([expiresAt], map: "idx_sessions_expires_at")
+  @@map("sessions")
+}
+
+model AuthRateLimit {
+  key       String   @id
+  count     Int      @default(0) @map("request_count")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "idx_rate_limits_expires_at")
+  @@map("rate_limits")
+}
+
+enum CardStatus {
+  DRAFT
+  PUBLISHED
+
+  @@map("card_status")
+}
+
+enum MediaStatus {
+  PENDING
+  READY
+
+  @@map("media_status")
+}
+
+model Card {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  templateKey     String       @map("template_key") @db.VarChar(50)
+  templateVersion Int          @default(1) @map("template_version")
+  title           String       @db.VarChar(150)
+  slug            String       @unique @db.VarChar(64)
+  content         Json
+  status          CardStatus   @default(DRAFT)
+  publishedAt     DateTime?    @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  mediaAssets     MediaAsset[]
+
+  @@index([userId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@map("cards")
+}
+
+model MediaAsset {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cardId           String      @map("card_id") @db.Uuid
+  uploadId         String      @map("upload_id") @db.Uuid
+  objectKey        String      @unique @map("object_key")
+  originalFilename String      @map("original_filename") @db.VarChar(255)
+  mimeType         String      @map("mime_type") @db.VarChar(50)
+  sizeBytes        Int         @map("size_bytes")
+  status           MediaStatus @default(PENDING)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  card             Card        @relation(fields: [cardId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([cardId, uploadId])
+  @@index([cardId, createdAt])
+  @@map("media_assets")
+}
+
+model MediaCleanupJob {
+  objectKey      String    @id @map("object_key")
+  userId         String    @map("user_id") @db.Uuid
+  cardId         String    @map("card_id") @db.Uuid
+  mediaId        String    @map("media_id") @db.Uuid
+  purgeAfter     DateTime  @map("purge_after") @db.Timestamptz(6)
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastFailureAt  DateTime? @map("last_failure_at") @db.Timestamptz(6)
+
+  @@index([nextAttemptAt])
+  @@index([userId, cardId, mediaId])
+  @@map("media_cleanup_jobs")
+}
+
+model MusicLibraryTrack {
+  key       String   @id @db.VarChar(64)
+  label     String   @db.VarChar(100)
+  objectKey String   @unique @map("object_key")
+  mimeType  String   @map("mime_type") @db.VarChar(50)
+  sizeBytes Int      @map("size_bytes")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([enabled, label])
+  @@map("music_library_tracks")
+}

@@ -1,0 +1,22 @@
+import { createPinia } from 'pinia';
+import { createApp } from 'vue';
+import '@fontsource/be-vietnam-pro/latin-400.css';
+import '@fontsource/be-vietnam-pro/latin-500.css';
+import '@fontsource/be-vietnam-pro/latin-600.css';
+import '@fontsource/be-vietnam-pro/vietnamese-400.css';
+import '@fontsource/be-vietnam-pro/vietnamese-500.css';
+import '@fontsource/be-vietnam-pro/vietnamese-600.css';
+import '@fontsource-variable/playfair-display';
+import './assets/main.css';
+import App from './App.vue';
+import { router } from './router';
+import { configurePrivateApi } from './services/api';
+import { useAuthStore } from './stores/auth';
+
+const app = createApp(App);
+const pinia = createPinia();
+app.use(pinia);
+const auth = useAuthStore(pinia);
+configurePrivateApi(() => auth.accessToken, auth.refresh);
+app.use(router);
+app.mount('#app');
