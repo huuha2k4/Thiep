@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import { parseBuffer } from 'music-metadata';
 import { StorageService } from '../cards/storage.service';
 import type { Environment } from '../common/environment';
 import { apiError } from '../common/http';
@@ -18,6 +17,8 @@ const missing = () => apiError(404, 'NOT_FOUND', 'Không tìm thấy bản nhạ
 const invalidAudio = () => apiError(422, 'INVALID_AUDIO', 'Tệp nhạc không hợp lệ. Vui lòng dùng MP3 hoặc WAV.');
 
 async function audioType(bytes: Buffer) {
+  // NodeNext preserves native import() in this CommonJS module for the ESM parser.
+  const { parseBuffer } = await import('music-metadata');
   try {
     const { format } = await parseBuffer(bytes, undefined, { duration: true, skipCovers: true });
     if (format.duration && Number.isFinite(format.duration) && format.sampleRate) {
