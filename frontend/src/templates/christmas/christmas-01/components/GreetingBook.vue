@@ -25,6 +25,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'next'): void;
+  (e: 'close'): void;
 }>();
 
 const stage = ref<'entering' | 'opening' | 'opened'>(
@@ -49,7 +50,14 @@ const messageDensity = computed<'short' | 'medium' | 'long'>(() => {
   return 'long';
 });
 
+function handleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    emit('close');
+  }
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', handleKeydown);
   if (props.reducedMotion || props.mode === 'opened') {
     stage.value = 'opened';
     return;
@@ -66,6 +74,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown);
   if (rafTrigger !== null) cancelAnimationFrame(rafTrigger);
   if (openTimer2 !== null) clearTimeout(openTimer2);
 });
@@ -75,10 +84,12 @@ onBeforeUnmount(() => {
   <section
     class="book-overlay"
     aria-label="Thiệp chúc Giáng sinh"
+    @click.self="emit('close')"
   >
     <div
       class="book-perspective"
       :class="[`is-${stage}`, { 'book-perspective--letter-only': !hasPhotos }]"
+      @click.self="emit('close')"
     >
       <div class="book-folio">
         <!-- Ornate spine crease -->

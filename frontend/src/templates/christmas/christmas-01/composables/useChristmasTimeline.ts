@@ -287,6 +287,54 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     });
   }
 
+  function closeBookWithCamera() {
+    if (scene.value !== 'book-opening' && scene.value !== 'letter-reading') {
+      return;
+    }
+    bookTl?.kill();
+
+    const m = metrics.value;
+    const cam = metrics.value.camera;
+
+    if (options.reducedMotion?.()) {
+      m.worldDimProgress = 0;
+      cam.xPercent = 0;
+      cam.yPercent = 0;
+      cam.scale = 1;
+      scene.value = 'book-ready';
+      return;
+    }
+
+    bookTl = gsap.timeline();
+    scene.value = 'book-zoom';
+
+    bookTl.to(
+      cam,
+      {
+        xPercent: 0,
+        yPercent: 0,
+        scale: 1,
+        duration: 0.9,
+        ease: 'power3.inOut',
+      },
+      'unzoom',
+    );
+
+    bookTl.to(
+      m,
+      {
+        worldDimProgress: 0,
+        duration: 0.75,
+        ease: 'power2.out',
+      },
+      'unzoom',
+    );
+
+    bookTl.call(() => {
+      scene.value = 'book-ready';
+    });
+  }
+
   function goToScene(next: ChristmasSceneState) {
     if (next === 'tree-base') {
       resetToTreeBase();
@@ -357,6 +405,7 @@ export function useChristmasTimeline(options: ChristmasTimelineOptions = {}) {
     resetToTreeBase,
     startLightingSequence,
     openBookWithCamera,
+    closeBookWithCamera,
     goToScene,
     replay,
     setPaused,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { RotateCcw, Volume2, VolumeX } from '@lucide/vue';
+import { PenLine, RotateCcw, Volume2, VolumeX } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { RouterLink, useRoute } from 'vue-router';
 import ChristmasCornerDecorations from './components/ChristmasCornerDecorations.vue';
 import ChristmasTree from './components/ChristmasTree.vue';
 import FloatingMemories from './components/FloatingMemories.vue';
@@ -16,6 +17,7 @@ const props = defineProps<{
   content: ChristmasCardContent;
 }>();
 
+const route = useRoute();
 const reducedMotion = ref(false);
 const isTabHidden = ref(false);
 const hasAutoStarted = ref(false);
@@ -34,6 +36,7 @@ const {
   metrics,
   startLightingSequence,
   openBookWithCamera,
+  closeBookWithCamera,
   goToScene,
   replay,
   setPaused,
@@ -71,6 +74,7 @@ const showTreeBottomActions = computed(
     scene.value !== 'memory-space',
 );
 const isMusicPlaying = computed(() => Boolean(musicRef.value?.isPlaying));
+const showCreateCardButton = computed(() => !route.path.startsWith('/cards/'));
 const hasAlbum = computed(() => props.content.memories.length > 0);
 
 let fallbackTimer: number | null = null;
@@ -286,6 +290,7 @@ onBeforeUnmount(() => {
         <button
           v-if="props.content.musicUrl"
           type="button"
+          data-music-toggle
           class="tree-icon-btn"
           :class="{ 'is-playing': isMusicPlaying }"
           :aria-label="isMusicPlaying ? 'Tắt nhạc Giáng sinh' : 'Bật nhạc Giáng sinh'"
@@ -305,6 +310,15 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
         </button>
+
+        <RouterLink
+          v-if="showCreateCardButton"
+          to="/cards/new/christmas-01"
+          class="tree-create-btn"
+        >
+          <PenLine :size="15" :stroke-width="1.9" aria-hidden="true" />
+          <span>Tạo thiệp</span>
+        </RouterLink>
       </div>
     </Transition>
 
@@ -320,6 +334,7 @@ onBeforeUnmount(() => {
       :mode="scene === 'book-opening' ? 'opening' : 'opened'"
       :reduced-motion="reducedMotion"
       @next="goToScene(hasAlbum ? 'gallery' : 'memory-space')"
+      @close="closeBookWithCamera"
     />
 
     <!-- Scene D: Scrapbook Memory Gallery -->
@@ -703,6 +718,40 @@ onBeforeUnmount(() => {
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.45),
     0 0 14px rgba(234, 203, 134, 0.26);
+}
+
+.tree-create-btn {
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 240, 188, 0.62);
+  background: linear-gradient(135deg, rgba(169, 29, 58, 0.9), rgba(112, 18, 42, 0.94));
+  color: #fff4e0;
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    0 0 14px rgba(234, 203, 134, 0.18);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.tree-create-btn:hover {
+  transform: translateY(-1px);
+  border-color: #fff0bc;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.5),
+    0 0 18px rgba(255, 240, 188, 0.28);
 }
 
 @media (max-width: 480px) {

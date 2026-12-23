@@ -21,11 +21,12 @@ function removeUnlockListeners() {
   window.removeEventListener('pointerdown', handleFirstInteraction, true);
   window.removeEventListener('keydown', handleFirstInteraction, true);
   window.removeEventListener('touchstart', handleFirstInteraction, true);
+  window.removeEventListener('click', handleFirstInteraction, true);
 }
 
 async function handleFirstInteraction(event: Event) {
   const target = event.target as HTMLElement | null;
-  if (target?.closest('.music-btn')) return;
+  if (target?.closest('.music-btn, [data-music-toggle]')) return;
   if (!userPaused && !isPlaying.value) {
     const started = await play();
     if (started) removeUnlockListeners();
@@ -92,6 +93,7 @@ onMounted(async () => {
     window.addEventListener('pointerdown', handleFirstInteraction, true);
     window.addEventListener('keydown', handleFirstInteraction, true);
     window.addEventListener('touchstart', handleFirstInteraction, true);
+    window.addEventListener('click', handleFirstInteraction, true);
   }
 });
 
